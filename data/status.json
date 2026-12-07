@@ -1,0 +1,30 @@
+{
+  "trends": {
+    "state": "partial",
+    "rows": 400,
+    "message": "related [1/2] ['ual', 'ual.ua', 'уал', 'ula', 'юал']: The request failed: Google returned a response with code 429; trends_7d batch 0: skipped after rate limit; trends_12m batch 1: skipped after rate limit; regions batch 1: skipped after rate limit; related batch 1: skipped after rate limit; trends_7d batch 1: skipped after rate limit",
+    "checked_at": "2026-12-07T18:02:57+02:00",
+    "last_ok": "2026-12-07T18:02:57+02:00"
+  },
+  "gsc": {
+    "state": "skipped",
+    "rows": 0,
+    "message": "",
+    "checked_at": "2026-12-07T18:02:57+02:00",
+    "last_ok": null
+  },
+  "instagram": {
+    "state": "skipped",
+    "rows": 0,
+    "message": "",
+    "checked_at": "2026-12-07T18:02:57+02:00",
+    "last_ok": null
+  },
+  "facebook": {
+    "state": "skipped",
+    "rows": 0,
+    "message": "",
+    "checked_at": "2026-12-07T18:02:57+02:00",
+    "last_ok": null
+  }
+}
