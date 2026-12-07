@@ -1,0 +1,103 @@
+"""Центральна конфігурація: шляхи, часовий пояс, налаштування джерел з env."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+DOCS_DIR = ROOT / "docs"
+TEMPLATES_DIR = ROOT / "templates"
+
+KYIV = ZoneInfo("Europe/Kyiv")
+
+DEFAULT_KEYWORDS: list[str] = ["ual.ua", "уал", "ual", "ula", "юал", "ual ua"]
+DEFAULT_ANCHOR = "ual"
+DEFAULT_NOISY: list[str] = ["ual"]
+
+
+def now_kyiv() -> datetime:
+    """Поточний час у Europe/Kyiv."""
+    return datetime.now(KYIV)
+
+
+def today_kyiv() -> date:
+    """Поточна дата у Europe/Kyiv."""
+    return now_kyiv().date()
+
+
+def env_list(name: str, default: list[str]) -> list[str]:
+    """Список з env-змінної через кому; порожні елементи відкидаються."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return list(default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def env_float(name: str, default: float) -> float:
+    """Float з env або значення за замовчуванням."""
+    raw = os.getenv(name, "").strip()
+    return float(raw) if raw else default
+
+
+def env_int(name: str, default: int) -> int:
+    """Int з env або значення за замовчуванням."""
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw else default
+
+
+def kyiv_tz_offset_minutes() -> int:
+    """Зсув для pytrends (tz=360 означає UTC-6, тож для UTC+2 це -120)."""
+    offset = now_kyiv().utcoffset()
+    return -int(offset.total_seconds() // 60) if offset else 0
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Налаштування збору даних."""
+
+    keywords: list[str]
+    anchor: str
+    noisy_keywords: list[str]
+    geo: str
+    hl: str
+    tz_offset: int
+    category: int
+    batch_size: int
+    min_sleep: float
+    max_sleep: float
+    max_retries: int
+    backoff_base: float
+    backoff_max: float
+
+    @property
+    def main_keywords(self) -> list[str]:
+        """Ключові слова без «шумних» (наприклад, ual = United Airlines)."""
+        return [k for k in self.keywords if k not in self.noisy_keywords]
+
+
+def load_settings(fast: bool = False) -> Settings:
+    """Збирає Settings з env. fast=True скорочує паузи (для локального дебагу)."""
+    keywords = env_list("TRENDS_KEYWORDS", DEFAULT_KEYWORDS)
+    anchor = os.getenv("TRENDS_ANCHOR", "").strip() or DEFAULT_ANCHOR
+    if anchor not in keywords:
+        keywords = [anchor, *keywords]
+    return Settings(
+        keywords=keywords,
+        anchor=anchor,
+        noisy_keywords=env_list("TRENDS_NOISY_KEYWORDS", DEFAULT_NOISY),
+        geo=os.getenv("TRENDS_GEO", "UA"),
+        hl=os.getenv("TRENDS_HL", "uk-UA"),
+        tz_offset=kyiv_tz_offset_minutes(),
+        category=env_int("TRENDS_CATEGORY", 0),
+        batch_size=min(5, env_int("TRENDS_BATCH_SIZE", 5)),
+        min_sleep=2.0 if fast else env_float("TRENDS_MIN_SLEEP", 20.0),
+        max_sleep=5.0 if fast else env_float("TRENDS_MAX_SLEEP", 60.0),
+        max_retries=env_int("TRENDS_MAX_RETRIES", 5),
+        backoff_base=10.0 if fast else env_float("TRENDS_BACKOFF_BASE", 60.0),
+        backoff_max=env_float("TRENDS_BACKOFF_MAX", 600.0),
+    )

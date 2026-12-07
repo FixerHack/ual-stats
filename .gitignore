@@ -1,0 +1,9 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+# ключі сервісних акаунтів
+*service-account*.json
+credentials*.json
