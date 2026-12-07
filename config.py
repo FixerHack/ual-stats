@@ -15,8 +15,23 @@ TEMPLATES_DIR = ROOT / "templates"
 
 KYIV = ZoneInfo("Europe/Kyiv")
 
-DEFAULT_KEYWORDS: list[str] = ["ual.ua", "уал", "ual", "ula", "юал", "ual ua"]
-DEFAULT_ANCHOR = "ual"
+BRAND_NAME_UK = "Українська Академія Лідерства"
+BRAND_NAME_EN = "Ukrainian Leadership Academy"
+
+DEFAULT_KEYWORDS: list[str] = [
+    "ual.ua",
+    "уал",
+    "ual",
+    "ula",
+    "юал",
+    "ual ua",
+    BRAND_NAME_UK,
+    BRAND_NAME_EN,
+    "академія лідерства",
+]
+# Якір має бути з найстабільнішим ненульовим обсягом в Україні.
+# Перший реальний збір: «уал» ненульовий у 10 з 52 тижнів, «ual» лише у 3.
+DEFAULT_ANCHOR = "уал"
 DEFAULT_NOISY: list[str] = ["ual"]
 
 

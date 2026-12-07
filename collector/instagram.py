@@ -19,7 +19,15 @@ from config import Settings, env_list, now_kyiv, today_kyiv
 
 log = logging.getLogger(__name__)
 
-DEFAULT_HASHTAGS = ["ual", "уал", "ualua", "юал"]
+DEFAULT_HASHTAGS = [
+    "ual",
+    "уал",
+    "ualua",
+    "юал",
+    "українськаакадеміялідерства",
+    "ukrainianleadershipacademy",
+    "академіялідерства",
+]
 MAX_PAGES = 10  # 10 × 50 = 500 постів на хештег максимум
 
 

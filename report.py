@@ -12,7 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 import storage
-from config import DATA_DIR, DOCS_DIR, TEMPLATES_DIR, Settings, now_kyiv
+from config import BRAND_NAME_EN, BRAND_NAME_UK, DATA_DIR, DOCS_DIR, TEMPLATES_DIR, Settings, now_kyiv
 
 log = logging.getLogger(__name__)
 
@@ -209,6 +209,8 @@ def build_report(settings: Settings, status: dict[str, Any]) -> str:
 
     ig, fb = data["instagram"], data["facebook"]
     context = {
+        "brand_uk": BRAND_NAME_UK,
+        "brand_en": BRAND_NAME_EN,
         "updated_at": now_kyiv().strftime("%d.%m.%Y %H:%M"),
         "tz": "Europe/Kyiv",
         "keywords": settings.keywords,

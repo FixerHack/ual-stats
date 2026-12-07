@@ -57,6 +57,8 @@ jobs:
           TRENDS_KEYWORDS: ${{ vars.TRENDS_KEYWORDS }}
           TRENDS_ANCHOR: ${{ vars.TRENDS_ANCHOR }}
           TRENDS_NOISY_KEYWORDS: ${{ vars.TRENDS_NOISY_KEYWORDS }}
+          IG_HASHTAGS: ${{ vars.IG_HASHTAGS }}
+          FB_INSIGHT_METRICS: ${{ vars.FB_INSIGHT_METRICS }}
         run: python main.py ${{ inputs.skip_trends && '--skip trends' || '' }}
 
       - name: Commit & push data
