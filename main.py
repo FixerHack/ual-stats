@@ -42,9 +42,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     c.add_argument("--fast", action="store_true", help="короткі паузи (для дебагу, вищий ризик 429)")
 
     s = sub.add_parser("serve", parents=[common], help="запустити сайт зі статистикою")
-    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument(
+        "--host",
+        default="0.0.0.0" if env_int("LAN_ACCESS", 1) else "127.0.0.1",
+        help="0.0.0.0 — доступ із локальної мережі (LAN_ACCESS=1), 127.0.0.1 — лише цей комп'ютер",
+    )
     s.add_argument("--port", type=int, default=env_int("PORT", 8077))
     s.add_argument("--no-scheduler", action="store_true", help="без щоденного автозбору")
+    s.add_argument("--no-ngrok", action="store_true", help="без публічного тунелю ngrok")
 
     argv = list(sys.argv[1:] if argv is None else argv)
     if not any(a in ("collect", "serve", "-h", "--help") for a in argv):
@@ -61,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         from server import serve
 
-        serve(args.host, args.port, scheduler=not args.no_scheduler)
+        serve(args.host, args.port, scheduler=not args.no_scheduler, public=not args.no_ngrok)
         return 0
 
     import pipeline

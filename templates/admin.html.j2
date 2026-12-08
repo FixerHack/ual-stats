@@ -15,6 +15,7 @@
 {% block subnav %}
 <nav class="subnav" aria-label="Розділи керування">
   <div class="container"><ul>
+    <li><a href="#links">Адреси</a></li>
     <li><a href="#keywords">Пошукові запити</a></li>
     <li><a href="#hashtags">Хештеги Instagram</a></li>
     <li><a href="#collect">Збір даних</a></li>
@@ -23,6 +24,22 @@
 {% endblock %}
 
 {% block content %}
+<section class="section" id="links">
+  <div class="card">
+    <h3>Адреси сайту</h3>
+    <table class="links-table">
+      <tbody>
+      {% for title, url in links %}
+        <tr><th scope="row">{{ title }}</th><td><a href="{{ url }}">{{ url }}</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if links|length == 1 %}
+      <p class="hint">Публічної адреси немає: задайте NGROK_AUTHTOKEN у .env і перезапустіть сервер.</p>
+    {% endif %}
+  </div>
+</section>
+
 <section class="section" id="keywords">
   <div class="section-head">
     <div>

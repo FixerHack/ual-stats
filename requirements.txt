@@ -12,3 +12,4 @@ google-auth>=2.29
 # Вебсервер
 Flask>=3.0
 waitress>=3.0
+ngrok>=1.4

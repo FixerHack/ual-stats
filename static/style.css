@@ -192,3 +192,6 @@ pre.log { margin: 12px 0 0; max-height: 320px; overflow: auto; padding: 12px; ba
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
 @media print { .subnav, .site-header .btn, .downloads { display: none; } .card, .kpi { box-shadow: none; } }
+
+.links-table th { text-align: left; font-weight: 600; white-space: nowrap; width: 1%; padding-right: 24px; }
+.links-table a { word-break: break-all; }

@@ -1,7 +1,8 @@
 """Вебсервер: сторінка статистики, CSV, адмінка пошукових патернів і запуск збору.
 
-Слухає лише 127.0.0.1; назовні доступний через ngrok. Адмінка захищена паролем
-ADMIN_PASSWORD (.env), сесійним cookie і CSRF-токеном.
+Слухає 127.0.0.1 або всю локальну мережу (LAN_ACCESS=1); в інтернет відкривається
+тунелем ngrok (tunnel.py). Адмінка захищена паролем ADMIN_PASSWORD (.env), сесійним
+cookie і CSRF-токеном.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import dashboard
 import jobs
 import patterns
 import storage
+import tunnel
 from collector.trends import make_batches
 from config import DATA_DIR, STATIC_DIR, TEMPLATES_DIR, load_settings
 from pipeline import ALL_SOURCES, SOURCE_TITLES
@@ -41,6 +43,34 @@ class _AutoSecureSession(SecureCookieSessionInterface):
 
     def get_cookie_secure(self, app: Flask) -> bool:  # noqa: D102
         return request.is_secure
+
+
+class _LoopbackProxyFix:
+    """Довіряє X-Forwarded-* лише від 127.0.0.1 (агент ngrok).
+
+    Клієнти з локальної мережі приходять напряму, і підробленим заголовком не можуть
+    обійти ліміт спроб входу.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.fixed = ProxyFix(app, x_for=1, x_proto=1, x_host=1)
+
+    def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
+        if environ.get("REMOTE_ADDR") in ("127.0.0.1", "::1"):
+            return self.fixed(environ, start_response)
+        return self.app(environ, start_response)
+
+
+def site_links(host: str, port: int) -> list[tuple[str, str]]:
+    """Адреси сайту: публічна (ngrok), у локальній мережі, на цьому комп'ютері."""
+    links: list[tuple[str, str]] = []
+    if url := tunnel.public_url():
+        links.append(("Публічна (ngrok)", url))
+    if host in ("0.0.0.0", "::") and (ip := tunnel.lan_ip()):
+        links.append(("Локальна мережа", f"http://{ip}:{port}"))
+    links.append(("Цей комп'ютер", f"http://127.0.0.1:{port}"))
+    return links
 
 
 def _secret_key() -> str:
@@ -59,7 +89,7 @@ def _secret_key() -> str:
 def create_app() -> Flask:
     """Фабрика Flask-застосунку."""
     app = Flask(__name__, template_folder=str(TEMPLATES_DIR), static_folder=str(STATIC_DIR))
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
+    app.wsgi_app = _LoopbackProxyFix(app.wsgi_app)  # type: ignore[method-assign]
     app.secret_key = _secret_key()
     app.session_interface = _AutoSecureSession()
     app.config.update(
@@ -186,6 +216,7 @@ def create_app() -> Flask:
             max_keywords=patterns.MAX_KEYWORDS,
             max_hashtags=patterns.MAX_HASHTAGS,
             status=dashboard.status_rows(storage.load_status()),
+            links=site_links(app.config.get("BIND_HOST", "127.0.0.1"), app.config.get("BIND_PORT", 0)),
         )
 
     def _apply(action: Callable[[], Any], ok: str) -> Any:
@@ -257,12 +288,21 @@ def create_app() -> Flask:
     return app
 
 
-def serve(host: str = "127.0.0.1", port: int = 8000, scheduler: bool = True) -> None:
-    """Запускає production-сервер waitress (+ щоденний планувальник)."""
+def serve(
+    host: str = "127.0.0.1", port: int = 8077, scheduler: bool = True, public: bool = True
+) -> None:
+    """Запускає production-сервер waitress (+ щоденний планувальник і тунель ngrok)."""
     from waitress import serve as waitress_serve
 
     app = create_app()
+    app.config.update(BIND_HOST=host, BIND_PORT=port)
     if scheduler:
         jobs.start_scheduler()
-    log.info("Сервер: http://%s:%d (адмінка: /admin)", host, port)
-    waitress_serve(app, host=host, port=port, threads=8, ident="ual-stats")
+    if public:
+        tunnel.start(port)
+    for title, url in site_links(host, port):
+        log.info("%s: %s (керування: %s/admin)", title, url, url)
+    try:
+        waitress_serve(app, host=host, port=port, threads=8, ident="ual-stats")
+    finally:
+        tunnel.stop()
