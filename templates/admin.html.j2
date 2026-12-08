@@ -1,0 +1,174 @@
+{% extends "base.html.j2" %}
+
+{% block title %}Керування: пошукові запити{% endblock %}
+{% block meta %}<meta name="robots" content="noindex">{% if run.running %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block subheading %}Керування статистикою{% endblock %}
+
+{% block header_meta %}
+  <a class="btn secondary small" href="{{ url_for('index') }}">← До статистики</a>
+  <form method="post" action="{{ url_for('logout') }}" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn secondary small" type="submit">Вийти</button>
+  </form>
+{% endblock %}
+
+{% block subnav %}
+<nav class="subnav" aria-label="Розділи керування">
+  <div class="container"><ul>
+    <li><a href="#keywords">Пошукові запити</a></li>
+    <li><a href="#hashtags">Хештеги Instagram</a></li>
+    <li><a href="#collect">Збір даних</a></li>
+  </ul></div>
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="section" id="keywords">
+  <div class="section-head">
+    <div>
+      <h2>Пошукові запити Google Trends</h2>
+      <p>Зміни застосовуються з наступного збору. Після видалення запиту його історія лишається в CSV, але на сторінці він більше не показується.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Додати запит</h3>
+    <p class="hint">Один запит за раз, наприклад «академія лідерства київ». Великі й малі літери не важливі.</p>
+    <form method="post" action="{{ url_for('keyword_add') }}" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="back" value="#keywords">
+      <label class="visually-hidden" for="term">Пошуковий запит</label>
+      <input type="text" id="term" name="term" maxlength="100" placeholder="Новий пошуковий запит" required autocomplete="off">
+      <label class="check"><input type="checkbox" name="noisy" value="1"> неоднозначний</label>
+      <button class="btn" type="submit">Додати</button>
+    </form>
+    <div class="stats-line">
+      <span>Запитів: <b class="num">{{ p.keywords|length }}</b> з {{ max_keywords }}</span>
+      <span>Пачок до Google: <b class="num">{{ n_batches }}</b> (≈{{ n_requests }} запитів, ≈{{ minutes }} хв на збір)</span>
+      <span>Кожні 4 нові запити додають ще одну пачку й підвищують ризик блокування (429).</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Поточні запити</h3>
+    <p class="hint"><b>Якір</b> — запит, через який порівнюються пачки; він має бути зі стабільним ненульовим обсягом.
+      <b>Неоднозначні</b> запити показуються на окремому графіку й не враховуються в огляді та регіонах.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Запит</th><th>Тип</th><th class="num">Дії</th></tr></thead>
+      <tbody>
+      {% for k in p.keywords %}
+        <tr>
+          <td><b>{{ k.term }}</b></td>
+          <td>
+            {% if k.term == p.anchor %}<span class="tag brand">якір</span>{% endif %}
+            {% if k.noisy %}<span class="tag warning">неоднозначний</span>{% else %}<span class="tag neutral">основний</span>{% endif %}
+          </td>
+          <td>
+            <div class="actions">
+              {% if k.term != p.anchor %}
+              <form method="post" action="{{ url_for('keyword_anchor') }}">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#keywords">
+                <input type="hidden" name="term" value="{{ k.term }}">
+                <button class="btn secondary small" type="submit">Зробити якорем</button>
+              </form>
+              {% endif %}
+              <form method="post" action="{{ url_for('keyword_noisy') }}">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#keywords">
+                <input type="hidden" name="term" value="{{ k.term }}"><input type="hidden" name="noisy" value="{{ '0' if k.noisy else '1' }}">
+                <button class="btn secondary small" type="submit">{{ 'Зробити основним' if k.noisy else 'Позначити неоднозначним' }}</button>
+              </form>
+              {% if k.term != p.anchor %}
+              <form method="post" action="{{ url_for('keyword_remove') }}">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#keywords">
+                <input type="hidden" name="term" value="{{ k.term }}">
+                <button class="btn danger small" type="submit" aria-label="Видалити {{ k.term }}">Видалити</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="3"><div class="empty">Запитів ще немає</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="section" id="hashtags">
+  <div class="section-head">
+    <div>
+      <h2>Хештеги Instagram</h2>
+      <p>Без символу # і без пробілів. Instagram дозволяє перевіряти не більше {{ max_hashtags }} різних хештегів за 7 днів, тому не змінюйте список занадто часто.</p>
+    </div>
+  </div>
+  <div class="card">
+    {% if p.hashtags %}
+    <div class="chips">
+      {% for h in p.hashtags %}
+      <span class="chip-del">#{{ h }}
+        <form method="post" action="{{ url_for('hashtag_remove') }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#hashtags">
+          <input type="hidden" name="tag" value="{{ h }}">
+          <button type="submit" aria-label="Видалити #{{ h }}" title="Видалити">×</button>
+        </form>
+      </span>
+      {% endfor %}
+    </div>
+    {% else %}<p class="hint">Хештегів ще немає.</p>{% endif %}
+    <form method="post" action="{{ url_for('hashtag_add') }}" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#hashtags">
+      <label class="visually-hidden" for="tag">Хештег</label>
+      <input type="text" id="tag" name="tag" maxlength="61" placeholder="наприклад, академіялідерства" required autocomplete="off">
+      <button class="btn" type="submit">Додати хештег</button>
+    </form>
+    <p class="card-foot">Хештеги збираються, лише якщо в .env задано IG_USER_ID і META_ACCESS_TOKEN (див. SETUP.md).</p>
+  </div>
+</section>
+
+<section class="section" id="collect">
+  <div class="section-head">
+    <div>
+      <h2>Збір даних</h2>
+      <p>Автоматичний збір щодня о {{ schedule_time }} за Києвом{% if next_run %}; наступний — <b class="num">{{ next_run }}</b>{% endif %}.
+        Комп'ютер має бути ввімкнений, а сервер запущений.</p>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Запустити зараз</h3>
+      {% if run.running %}
+        <div class="banner warning" role="status">Збір триває з {{ run.started_at[11:16] }} ({{ run.reason }}). Сторінка оновлюється кожні 15 секунд.</div>
+      {% elif run.finished_at %}
+        <div class="banner {{ 'error' if run.failed else 'ok' }}" role="status">
+          Останній запуск ({{ run.reason }}) завершено о {{ run.finished_at[11:16] }}{{ ' з помилками' if run.failed else ' успішно' }}.
+        </div>
+      {% endif %}
+      <form method="post" action="{{ url_for('collect_now') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <div class="form-row" style="margin-bottom: 12px">
+          {% for key, title in sources %}
+          <label class="check"><input type="checkbox" name="sources" value="{{ key }}" checked> {{ title }}</label>
+          {% endfor %}
+        </div>
+        <button class="btn" type="submit" {% if run.running %}disabled{% endif %}>Запустити збір</button>
+      </form>
+      <p class="card-foot">Google Trends збирається {{ minutes }}–{{ minutes * 2 }} хв: між запитами навмисні паузи, щоб Google не заблокував.</p>
+      {% if run.log %}<pre class="log" aria-label="Журнал збору">{{ run.log|join('\n') }}</pre>{% endif %}
+    </div>
+    <div class="card">
+      <h3>Стан джерел</h3>
+      <div class="sources" style="margin-top: 12px; grid-template-columns: 1fr">
+        {% for s in status %}
+        <div class="source">
+          <div class="source-head"><span class="source-name">{{ s.name }}</span><span class="tag {{ s.tone }}"><span aria-hidden="true">{{ s.icon }}</span> {{ s.label }}</span></div>
+          {% if s.checked_at %}<p>Остання спроба: <span class="num">{{ s.checked_at }}</span></p>{% endif %}
+          {% if s.last_ok %}<p>Останній успіх: <span class="num">{{ s.last_ok }}</span></p>{% endif %}
+          {% if s.message %}<p class="err">{{ s.message }}</p>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

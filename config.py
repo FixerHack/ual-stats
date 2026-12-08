@@ -1,4 +1,4 @@
-"""Центральна конфігурація: шляхи, часовий пояс, налаштування джерел з env."""
+"""Центральна конфігурація: шляхи, часовий пояс, налаштування збору."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
-DOCS_DIR = ROOT / "docs"
 TEMPLATES_DIR = ROOT / "templates"
+STATIC_DIR = ROOT / "static"
 
 KYIV = ZoneInfo("Europe/Kyiv")
 
@@ -33,6 +33,15 @@ DEFAULT_KEYWORDS: list[str] = [
 # Перший реальний збір: «уал» ненульовий у 10 з 52 тижнів, «ual» лише у 3.
 DEFAULT_ANCHOR = "уал"
 DEFAULT_NOISY: list[str] = ["ual"]
+DEFAULT_HASHTAGS: list[str] = [
+    "ual",
+    "уал",
+    "ualua",
+    "юал",
+    "українськаакадеміялідерства",
+    "ukrainianleadershipacademy",
+    "академіялідерства",
+]
 
 
 def now_kyiv() -> datetime:
@@ -78,6 +87,7 @@ class Settings:
     keywords: list[str]
     anchor: str
     noisy_keywords: list[str]
+    hashtags: list[str]
     geo: str
     hl: str
     tz_offset: int
@@ -96,15 +106,21 @@ class Settings:
 
 
 def load_settings(fast: bool = False) -> Settings:
-    """Збирає Settings з env. fast=True скорочує паузи (для локального дебагу)."""
-    keywords = env_list("TRENDS_KEYWORDS", DEFAULT_KEYWORDS)
-    anchor = os.getenv("TRENDS_ANCHOR", "").strip() or DEFAULT_ANCHOR
-    if anchor not in keywords:
-        keywords = [anchor, *keywords]
+    """Збирає Settings: патерни з data/patterns.json, решта з env.
+
+    fast=True скорочує паузи (для локального дебагу).
+    """
+    import patterns  # локальний імпорт: patterns імпортує config
+
+    p = patterns.load()
+    keywords = p.terms
+    if p.anchor not in keywords:
+        keywords = [p.anchor, *keywords]
     return Settings(
         keywords=keywords,
-        anchor=anchor,
-        noisy_keywords=env_list("TRENDS_NOISY_KEYWORDS", DEFAULT_NOISY),
+        anchor=p.anchor,
+        noisy_keywords=p.noisy_terms,
+        hashtags=list(p.hashtags),
         geo=os.getenv("TRENDS_GEO", "UA"),
         hl=os.getenv("TRENDS_HL", "uk-UA"),
         tz_offset=kyiv_tz_offset_minutes(),

@@ -1,0 +1,11 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card">
+    <h3 style="font-size: 18px">{{ title }}</h3>
+    <p class="hint">{{ text }}</p>
+    <a class="btn secondary" href="{{ url_for('index') }}">До статистики</a>
+  </div>
+</div>
+{% endblock %}

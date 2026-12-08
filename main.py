@@ -1,31 +1,20 @@
-"""Точка входу: збирає всі джерела, зберігає CSV, генерує docs/index.html.
+"""CLI: `python main.py serve` запускає сайт, `python main.py collect` збирає дані.
 
-Помилка одного джерела не зупиняє інші. Коди виходу:
-0 — усе гаразд; 1 — не вдалося згенерувати звіт; 2 — звіт є, але якесь джерело впало.
+Коди виходу collect: 0 — усе гаразд; 2 — якесь джерело впало.
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib
 import logging
 import sys
-from typing import Any
 
 from dotenv import load_dotenv
 
-import report
-import storage
-from config import ROOT, Settings, load_settings, now_kyiv
+from config import ROOT, env_int, load_settings
+from pipeline import ALL_SOURCES
 
 log = logging.getLogger("ual_stats")
-
-OPTIONAL_SOURCES: dict[str, str] = {
-    "gsc": "collector.gsc",
-    "instagram": "collector.instagram",
-    "facebook": "collector.facebook",
-}
-ALL_SOURCES = ["trends", *OPTIONAL_SOURCES]
 
 
 def setup_logging(level: str) -> None:
@@ -36,99 +25,50 @@ def setup_logging(level: str) -> None:
         datefmt="%H:%M:%S",
         stream=sys.stderr,
     )
-    for noisy in ("urllib3", "googleapiclient.discovery_cache"):
+    for noisy in ("urllib3", "googleapiclient.discovery_cache", "waitress.queue"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-
-
-def record(status: dict[str, Any], name: str, state: str, rows: int = 0, message: str = "") -> None:
-    """Оновлює статус джерела, зберігаючи час останнього успіху."""
-    now = now_kyiv().isoformat(timespec="seconds")
-    prev = status.get(name, {})
-    status[name] = {
-        "state": state,
-        "rows": rows,
-        "message": message,
-        "checked_at": now,
-        "last_ok": now if state in ("ok", "partial") else prev.get("last_ok"),
-    }
-
-
-def run_trends(settings: Settings, status: dict[str, Any]) -> bool:
-    """Збирає Google Trends; повертає True, якщо були помилки."""
-    try:
-        trends = importlib.import_module("collector.trends")
-        frames, errors = trends.collect(settings)
-        rows = sum(storage.save(name, df) for name, df in frames.items())
-    except Exception as exc:  # noqa: BLE001
-        log.exception("Trends: збій")
-        record(status, "trends", "error", message=str(exc))
-        return True
-    if errors and not frames:
-        record(status, "trends", "error", message="; ".join(errors)[:500])
-        return True
-    if errors:
-        record(status, "trends", "partial", rows, "; ".join(errors)[:500])
-        return True
-    record(status, "trends", "ok", rows)
-    return False
-
-
-def run_optional(name: str, settings: Settings, status: dict[str, Any]) -> bool:
-    """Запускає опційне джерело; повертає True, якщо була помилка."""
-    try:
-        module = importlib.import_module(OPTIONAL_SOURCES[name])
-        if not module.is_configured():
-            log.info("%s: не налаштовано — пропускаю", name)
-            record(status, name, "skipped")
-            return False
-        df = module.collect(settings)
-        rows = storage.save(name, df)
-    except Exception as exc:  # noqa: BLE001
-        log.exception("%s: збій", name)
-        record(status, name, "error", message=str(exc))
-        return True
-    record(status, name, "ok", rows)
-    return False
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     """CLI-аргументи."""
-    p = argparse.ArgumentParser(description="ual.ua brand interest monitor")
-    p.add_argument("--skip", nargs="*", default=[], choices=ALL_SOURCES, help="джерела, які пропустити")
-    p.add_argument("--only", nargs="*", default=None, choices=ALL_SOURCES, help="запустити лише ці джерела")
-    p.add_argument("--report-only", action="store_true", help="лише перегенерувати docs/index.html")
-    p.add_argument("--fast", action="store_true", help="короткі паузи (для локального дебагу)")
-    p.add_argument("--log-level", default="INFO")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--log-level", default="INFO")
+    p = argparse.ArgumentParser(description="Моніторинг інтересу до ual.ua")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    c = sub.add_parser("collect", parents=[common], help="зібрати дані (за замовчуванням)")
+    c.add_argument("--only", nargs="*", choices=ALL_SOURCES, help="запустити лише ці джерела")
+    c.add_argument("--skip", nargs="*", default=[], choices=ALL_SOURCES, help="пропустити джерела")
+    c.add_argument("--fast", action="store_true", help="короткі паузи (для дебагу, вищий ризик 429)")
+
+    s = sub.add_parser("serve", parents=[common], help="запустити сайт зі статистикою")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=env_int("PORT", 8077))
+    s.add_argument("--no-scheduler", action="store_true", help="без щоденного автозбору")
+
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not any(a in ("collect", "serve", "-h", "--help") for a in argv):
+        argv.insert(0, "collect")  # сумісність: `python main.py --only trends` = collect
     return p.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Запускає збір і генерацію звіту."""
-    args = parse_args(argv)
+    """Точка входу."""
     load_dotenv(ROOT / ".env")
+    args = parse_args(argv)
     setup_logging(args.log_level)
-    settings = load_settings(fast=args.fast)
-    status = storage.load_status()
-    failed = False
 
-    if not args.report_only:
-        selected = [s for s in (args.only or ALL_SOURCES) if s not in args.skip]
-        log.info("Джерела: %s", ", ".join(selected) or "—")
-        for name in selected:
-            failed |= run_trends(settings, status) if name == "trends" else run_optional(name, settings, status)
-        storage.save_status(status)
+    if args.command == "serve":
+        from server import serve
 
-    try:
-        report.build_report(settings, status)
-    except Exception:  # noqa: BLE001
-        log.exception("Не вдалося згенерувати звіт")
-        return 1
+        serve(args.host, args.port, scheduler=not args.no_scheduler)
+        return 0
 
-    if failed:
-        log.warning("Готово з помилками в одному чи кількох джерелах")
-        return 2
-    log.info("Готово")
-    return 0
+    import pipeline
+
+    sources = [s for s in (args.only or ALL_SOURCES) if s not in args.skip]
+    _, failed = pipeline.collect_all(load_settings(fast=args.fast), sources)
+    return 2 if failed else 0
 
 
 if __name__ == "__main__":

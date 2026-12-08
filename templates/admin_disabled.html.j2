@@ -1,0 +1,12 @@
+{% extends "base.html.j2" %}
+{% block title %}Керування вимкнено{% endblock %}
+{% block meta %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card">
+    <h3 style="font-size: 18px">Керування вимкнено</h3>
+    <p class="hint">Щоб увімкнути, задайте ADMIN_PASSWORD у файлі .env і перезапустіть сервер.</p>
+    <a class="btn secondary" href="{{ url_for('index') }}">До статистики</a>
+  </div>
+</div>
+{% endblock %}

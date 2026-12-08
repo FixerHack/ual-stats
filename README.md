@@ -1,165 +1,142 @@
-# ual-stats: монітор інтересу до бренду «Українська Академія Лідерства» (ual.ua)
+# ual-stats: статистика інтересу до бренду «Українська Академія Лідерства»
 
-Щоденний збір пошукового інтересу до **Української Академії Лідерства / Ukrainian Leadership Academy**
-(Україна, `uk-UA`) з публікацією дашборду на GitHub Pages.
+Сайт зі щоденною статистикою пошукового інтересу до **Української Академії Лідерства /
+Ukrainian Leadership Academy (ual.ua)** в Україні. Працює на вашому комп'ютері, а в інтернет
+відкривається через **ngrok**: його посилання можна розмістити на сайті академії.
 
-Запити: **ual.ua, уал, ual, ula, юал, ual ua, Українська Академія Лідерства,
-Ukrainian Leadership Academy, академія лідерства**.
+- **Статистика** (`/`): огляд за запитами, динаміка за 12 місяців і 7 днів, інтерес за областями,
+  пов'язані запити, Search Console, Instagram, Facebook, завантаження CSV.
+- **Керування** (`/admin`, за паролем): додавати й видаляти пошукові запити та хештеги Instagram,
+  обирати якірне слово, позначати неоднозначні запити, запускати збір вручну й дивитися його журнал.
+- **Автозбір**: щодня о `SCHEDULE_TIME` (за замовчуванням 07:15 за Києвом), поки працює сервер.
+  Якщо комп'ютер спав у цей час, збір запуститься після пробудження.
 
-**Як підключити кожне джерело крок за кроком: [SETUP.md](SETUP.md).**
+**Покрокове підключення кожної частини: [SETUP.md](SETUP.md).**
 
 | Джерело | Що збирає | Потрібні ключі |
 |---|---|---|
-| Google Trends (pytrends) | динаміка за 12 міс. і 7 днів, області, related queries | — |
-| Google Search Console | запити, покази, кліки, CTR, позиції | сервісний акаунт (опційно) |
-| Instagram Graph API | пости за 24 год за хештегами | `IG_USER_ID` + `META_ACCESS_TOKEN` (опційно) |
-| Facebook Graph API | метрики **власної** сторінки | `FB_PAGE_ID` + `FB_PAGE_TOKEN` (опційно) |
+| Google Trends (pytrends) | динаміка за 12 міс. і 7 днів, області, пов'язані запити | — |
+| Google Search Console | запити, покази, кліки, CTR, позиції по ual.ua | сервісний акаунт (опційно) |
+| Instagram Graph API | нові публікації за 24 год за хештегами | `IG_USER_ID` + `META_ACCESS_TOKEN` (опційно) |
+| Facebook Graph API | підписники й метрики **власної** сторінки | `FB_PAGE_ID` + `FB_PAGE_TOKEN` (опційно) |
 
 Джерело без ключів пропускається без помилки. Збій одного джерела не зупиняє інші.
+
+## Швидкий старт
+
+```bash
+cp .env.example .env      # задайте ADMIN_PASSWORD і NGROK_DOMAIN
+./scripts/start.sh        # сервер + ngrok
+```
+
+Скрипт сам створить `.venv` і встановить залежності. Сайт буде доступний за адресою
+`https://<NGROK_DOMAIN>`, а локально на `http://127.0.0.1:8077`. Перший збір запустіть на сторінці
+`/admin` → «Збір даних» → «Запустити збір».
+
+Інші команди:
+
+```bash
+./scripts/start.sh --local               # тільки локально, без ngrok
+.venv/bin/python main.py serve           # сервер без ngrok (з автозбором)
+.venv/bin/python main.py collect         # одноразовий збір у терміналі (10–15 хв)
+.venv/bin/python main.py collect --only gsc instagram
+.venv/bin/python main.py collect --skip trends
+```
+
+`collect` повертає код `0`, якщо все гаразд, і `2`, якщо якесь джерело впало.
 
 ## Структура
 
 ```
+main.py          # CLI: serve | collect
+server.py        # Flask: сторінка статистики, CSV, /admin (пароль, CSRF, ліміт спроб входу)
+dashboard.py     # дані й графіки (Plotly), кеш до зміни файлів
+jobs.py          # фоновий збір + щоденний розклад
+pipeline.py      # запуск усіх джерел, статус у data/status.json
+patterns.py      # пошукові запити, якір, хештеги → data/patterns.json
+storage.py       # data/*.csv з дедуплікацією за (дата + ключове слово …)
+config.py        # налаштування з .env, часовий пояс Europe/Kyiv
 collector/
-  trends.py      # pytrends: пачки ≤5 слів + якірне слово, retry/backoff на 429, паузи 20–60 с
+  trends.py      # pytrends: пачки ≤5 слів + якірне слово, повтори при 429, паузи 20–60 с
   gsc.py         # Search Console API
   instagram.py   # Instagram Graph API (тільки офіційне API)
   facebook.py    # Facebook Graph API (тільки власна сторінка)
-  meta.py        # спільний клієнт Graph API, токен не потрапляє в логи
-config.py        # налаштування з env, часовий пояс Europe/Kyiv
-storage.py       # data/*.csv з дедуплікацією за (дата + ключове слово …)
-report.py        # docs/index.html: Jinja2 + Plotly (CDN)
-templates/index.html.j2
-main.py          # запускає все, коди виходу 0/1/2
-scripts/run_local.sh  # локальний fallback: збір + commit + push
-.github/workflows/update.yml
+  meta.py        # спільний клієнт Graph API, токен не потрапляє в журнали
+templates/       # Jinja2: base, dashboard, admin, login
+static/style.css
+scripts/start.sh # запуск сервера + ngrok
 ```
 
-## Локальний запуск
+## Пошукові запити
+
+Запити, якір і хештеги редагуються на сайті в розділі **Керування** і зберігаються в
+`data/patterns.json`. Початковий набір:
+
+- **Google Trends:** ual.ua, уал, ual, ula, юал, ual ua, Українська Академія Лідерства,
+  Ukrainian Leadership Academy, академія лідерства;
+- **Instagram:** #ual, #уал, #ualua, #юал, #українськаакадеміялідерства,
+  #ukrainianleadershipacademy, #академіялідерства.
+
+Після видалення запиту його історія лишається в CSV, але на сторінці запит не показується.
+
+### Як порівнюються пачки
+
+Google Trends приймає не більше 5 запитів за раз і нормує кожну відповідь від 0 до 100 окремо.
+Тому в кожну пачку додається спільне **якірне слово** (зараз `уал`), а значення пачки множаться на
+`mean(якір у 1-й пачці) / mean(якір у цій пачці)`. У CSV зберігаються і сирі значення
+(`value_raw`), і зведені (`value`, `factor`, `normalized`).
+
+Якір має бути зі стабільним ненульовим обсягом. У першому реальному зборі `уал` мав ненульові
+значення в 10 тижнях з 52, а `ual` лише в 3. Якщо в CSV часто трапляється `normalized=False`,
+оберіть інший якір у Керуванні. Запити з дуже малим обсягом (наприклад, `ual.ua`) Google віддає як 0.
+
+Кожні 4 нові запити додають ще одну пачку, тобто ~6 запитів до Google і вищий ризик блокування.
+
+## ⚠️ «ual» означає ще й United Airlines
+
+`ual` — біржовий тікер United Airlines (NASDAQ: UAL), тож частина пошуків навіть в Україні не
+стосується академії. Тому `ual` позначено як **неоднозначний**: його немає в огляді й регіонах, і він
+показаний на окремому графіку з поясненням. Позначити так інший запит (наприклад, `ula`) можна в
+Керуванні. Категорію Google Trends можна задати через `TRENDS_CATEGORY` (0 = всі категорії).
+
+## ⚠️ Google Trends і блокування (429)
+
+Google обмежує кількість автоматичних запитів. Колектор робить випадкові паузи 20–60 с, повторює
+запит із зростаючою затримкою, а коли ліміт вичерпано, припиняє звертатися до Trends. Дані з інших
+джерел при цьому зберігаються. З домашнього IP блокування трапляється значно рідше, ніж із серверів.
+Якщо збір отримав 429, повторіть його пізніше в Керуванні.
+
+## ⚠️ ngrok
+
+- **Комп'ютер має бути ввімкнений, а сервер запущений.** Інакше сайт недоступний, і посилання
+  на ньому покаже помилку ngrok. `start.sh` не дає Mac заснути, поки працює сервер.
+- **Потрібен статичний домен** (`NGROK_DOMAIN`). Безкоштовний план ngrok дає один такий домен.
+  Без нього адреса змінюється після кожного перезапуску.
+- **На безкоштовному плані** ngrok показує відвідувачам сторінку-попередження перед першим входом.
+  На платних планах її немає.
+- Сервер слухає тільки `127.0.0.1`. Назовні він доступний лише через тунель ngrok.
+
+## Безпека
+
+- Керування захищене паролем `ADMIN_PASSWORD` (від 12 символів), підписаним cookie сесії
+  (Secure при HTTPS) і CSRF-токеном у кожній формі. Після 5 невдалих спроб входу за 15 хвилин
+  вхід із цієї IP-адреси блокується.
+- Якщо `ADMIN_PASSWORD` не задано, керування вимкнене.
+- Ключі й токени зберігаються тільки в `.env`. Він не комітиться.
+
+## Дані та резервна копія
+
+Дані живуть у папці `data/` і **не комітяться** в git:
+
+- `trends_12m.csv`, `trends_7d.csv`: `date, keyword, value_raw, value, batch, factor, normalized, fetched_at`;
+- `regions.csv`, `related.csv`, `gsc.csv`, `instagram.csv`, `facebook.csv`;
+- `status.json`: стан кожного джерела;
+- `patterns.json`: пошукові запити й хештеги;
+- `.secret_key`: ключ підпису сесій.
+
+Дедуплікація йде за ключем (дата + ключове слово …), новіші значення замінюють старі: Trends
+перераховує шкалу при кожному запиті. Робіть резервну копію `data/`, наприклад так:
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env    # за потреби заповніть ключі
-python main.py          # повний збір (~10–15 хв через паузи)
-python main.py --fast   # короткі паузи 2–5 с (вищий ризик 429)
-python main.py --only trends
-python main.py --skip trends
-python main.py --report-only   # тільки перегенерувати docs/index.html
-open docs/index.html
+tar czf ~/Backups/ual-stats-data-$(date +%F).tgz -C ~/Desktop/projects/ual-stats data
 ```
-
-Коди виходу: `0` все гаразд, `1` звіт не згенеровано, `2` звіт є, але якесь джерело впало.
-
-## Як працює порівняння між пачками
-
-Google Trends приймає не більше 5 слів за запит, і кожна відповідь нормується від 0 до 100
-окремо. Тому в кожну пачку додається спільне **якірне слово** (`TRENDS_ANCHOR`, за замовчуванням
-`уал`), а значення пачки множаться на `mean(якір у 1-й пачці) / mean(якір у цій пачці)`.
-У CSV лишаються і сирі значення (`value_raw`), і зведені (`value`, `factor`, `normalized`).
-
-Якір має бути зі стабільним ненульовим обсягом. Під час першого реального збору `уал` мав
-ненульові значення в 10 тижнях з 52, а `ual` лише в 3, тому якорем обрано `уал`. Якщо колонка
-`normalized` у CSV часто `False`, тобто якір у пачці нульовий, спробуйте інший якір через `TRENDS_ANCHOR`.
-Слова з дуже низьким обсягом (наприклад, `ual.ua`) Google Trends може постійно віддавати як 0.
-
-## ⚠️ Шум у даних: «ual» означає ще й United Airlines
-
-`ual` — біржовий тікер United Airlines (NASDAQ: UAL), тому частина запитів навіть в Україні
-до ual.ua стосунку не має. Що зроблено:
-
-- `ual` позначено як шумне слово (`TRENDS_NOISY_KEYWORDS`): його немає на основному графіку,
-  в KPI та регіонах, і він показаний на **окремому** графіку з попередженням;
-- `geo=UA` прибирає більшість американського трафіку, але не весь;
-- для уточнення можна задати категорію: `TRENDS_CATEGORY=<id>` (0 = всі категорії).
-  Категорія застосовується до всіх слів, тож порівнюйте результати;
-- related queries для `ual` теж позначені як «шум»: там видно, про що насправді шукають.
-
-`ula` теж неоднозначне (наприклад, United Launch Alliance), за потреби додайте його в
-`TRENDS_NOISY_KEYWORDS=ual,ula`.
-
-## ⚠️ Google Trends і GitHub Actions: 429
-
-Google Trends часто блокує IP-адреси GitHub Actions (HTTP 429 Too Many Requests). Колектор
-робить випадкові паузи 20–60 с, повторює запити з exponential backoff і перестає звертатися до
-Trends, щойно ліміт вичерпано. Дані з інших джерел при цьому зберігаються, сторінка
-перегенерується, а job завершується з помилкою, щоб збій було видно.
-
-**Fallback:** запустіть збір локально зі свого IP і запуште результат:
-
-```bash
-./scripts/run_local.sh
-```
-
-Скрипт створює venv, запускає `main.py`, комітить `data/` і `docs/` та пушить. Push у `docs/**`
-запускає workflow, який тільки деплоїть Pages, без повторного збору. На macOS можна поставити
-його в `cron`/`launchd` як щоденну задачу.
-
-## Ініціалізація репозиторію та GitHub Pages
-
-```bash
-git init -b main
-git add .
-git commit -m "Initial commit: ual.ua stats monitor"
-gh repo create ual-stats --public --source=. --push
-```
-
-Увімкнути Pages з джерелом «GitHub Actions» (workflow деплоїть через `actions/deploy-pages`):
-
-```bash
-gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow
-```
-
-або в UI: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-
-Перший запуск вручну:
-
-```bash
-gh workflow run update.yml
-gh run watch
-```
-
-Сайт буде за адресою `https://<user>.github.io/ual-stats/`.
-
-> Альтернатива без Actions-деплою: **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
-> Тоді кроки `configure-pages / upload-pages-artifact / deploy-pages` у workflow можна видалити.
-
-## Секрети (GitHub Secrets)
-
-```bash
-gh secret set GSC_CREDENTIALS_JSON < service-account.json
-gh secret set GSC_SITE_URL --body "sc-domain:ual.ua"
-gh secret set META_ACCESS_TOKEN
-gh secret set IG_USER_ID
-gh secret set FB_PAGE_ID
-gh secret set FB_PAGE_TOKEN
-```
-
-Необов'язкові змінні (не секрети): `gh variable set TRENDS_ANCHOR --body "академія лідерства"`, а також
-`TRENDS_KEYWORDS` і `TRENDS_NOISY_KEYWORDS`.
-
-### Search Console
-1. Google Cloud: створіть сервісний акаунт, увімкніть **Google Search Console API**, створіть JSON-ключ.
-2. Search Console → ресурс ual.ua → **Налаштування → Користувачі** → додайте e-mail сервісного акаунта (доступ «Обмежений» достатній).
-3. `GSC_SITE_URL`: `sc-domain:ual.ua` для доменного ресурсу або `https://ual.ua/` для URL-префікса.
-
-### Instagram
-Потрібні Instagram Business/Creator акаунт, прив'язаний до сторінки Facebook, і застосунок Meta з
-`instagram_basic` та доступом **Instagram Public Content Access**. Обмеження API: не більше 30 унікальних
-хештегів за 7 днів, а `recent_media` повертає лише пости за останні 24 год. Тому графік показує
-«нові пости за добу», а не загальну кількість. Скрапінгу немає.
-
-### Facebook
-Тільки власна сторінка, з Page access token. Поля `followers_count` і `fan_count` збираються завжди.
-Insights-метрики задаються через `FB_INSIGHT_METRICS`, бо Meta регулярно деприкейтить метрики.
-
-## Дані
-
-- `data/trends_12m.csv`, `data/trends_7d.csv`: `date, keyword, value_raw, value, batch, factor, normalized, fetched_at`
-- `data/regions.csv`: `date, region, keyword, value, …`
-- `data/related.csv`: `date, keyword, kind (top|rising), query, value`
-- `data/gsc.csv`, `data/instagram.csv`, `data/facebook.csv`
-- `data/status.json`: стан кожного джерела та час останнього успіху
-
-Дедуплікація йде за ключем (дата + ключове слово …), новіші значення перезаписують старі: Trends
-перераховує шкалу при кожному запиті. Копії CSV публікуються в `docs/data/` для кнопки завантаження.

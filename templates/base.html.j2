@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Українська Академія Лідерства: статистика{% endblock %}</title>
+  <meta name="theme-color" content="#ffffff">
+  {% block meta %}{% endblock %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<header class="site-header">
+  <div class="container">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark" aria-hidden="true">УАЛ</span>
+      <span class="brand-text">
+        <span class="brand-title" role="heading" aria-level="1">{% block heading %}Українська Академія Лідерства{% endblock %}</span>
+        <p class="brand-sub">{% block subheading %}Ukrainian Leadership Academy · статистика інтересу до бренду{% endblock %}</p>
+      </span>
+    </a>
+    <div class="header-meta">{% block header_meta %}{% endblock %}</div>
+  </div>
+</header>
+{% block subnav %}{% endblock %}
+<main>
+  <div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}<div class="banner {{ cat }}" role="status">{{ msg }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <span>© Українська Академія Лідерства · <a href="https://ual.ua" rel="noopener">ual.ua</a></span>
+    <span>{% block footer_right %}Джерела: Google Trends, Google Search Console, Meta Graph API{% endblock %}</span>
+  </div>
+</footer>
+</body>
+</html>

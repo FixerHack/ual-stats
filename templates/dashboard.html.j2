@@ -1,0 +1,303 @@
+{% extends "base.html.j2" %}
+
+{% block title %}{{ brand_uk }}: статистика інтересу до бренду{% endblock %}
+{% block meta %}<meta name="description" content="Щоденна статистика пошукового інтересу до бренду «{{ brand_uk }}» ({{ brand_en }}, ual.ua): Google Trends, Search Console, соцмережі.">{% endblock %}
+{% block head %}<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+<script>
+  Plotly.register({moduleType: "locale", name: "uk", dictionary: {}, format: {
+    days: ["неділя","понеділок","вівторок","середа","четвер","п'ятниця","субота"],
+    shortDays: ["нд","пн","вт","ср","чт","пт","сб"],
+    months: ["січень","лютий","березень","квітень","травень","червень","липень","серпень","вересень","жовтень","листопад","грудень"],
+    shortMonths: ["січ","лют","бер","кві","тра","чер","лип","сер","вер","жов","лис","гру"],
+    date: "%d.%m.%Y", decimal: ",", thousands: " "
+  }});
+  Plotly.setPlotConfig({locale: "uk"});
+</script>
+<style>
+  #range-12:checked ~ .seg label[for=range-12], #range-7:checked ~ .seg label[for=range-7] { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+  #range-12:checked ~ .panels .p-12, #range-7:checked ~ .panels .p-7 { visibility: visible; height: auto; overflow: visible; }
+  {% for b in related %}
+  #rq-{{ loop.index }}:checked ~ .kw-tabs label[for=rq-{{ loop.index }}] { background: var(--brand); border-color: var(--brand); color: #fff; }
+  #rq-{{ loop.index }}:checked ~ .rq-panels .rq-{{ loop.index }} { display: block; }
+  {% endfor %}
+</style>{% endblock %}
+
+{% block header_meta %}
+  <span class="updated" title="Час останнього успішного збору даних">
+    <span class="dot{% if stale or not updated_at %} stale{% endif %}" aria-hidden="true"></span>
+    {% if updated_at %}Оновлено <b class="num">{{ updated_at }}</b>{% else %}Дані ще не збиралися{% endif %}
+  </span>
+  {% if is_admin %}<a class="btn secondary small" href="{{ url_for('admin') }}">Керування</a>{% endif %}
+{% endblock %}
+
+{% block subnav %}
+<nav class="subnav" aria-label="Розділи">
+  <div class="container"><ul>
+    <li><a href="#overview">Огляд</a></li>
+    <li><a href="#trend">Динаміка</a></li>
+    <li><a href="#regions">Регіони</a></li>
+    <li><a href="#related">Пов'язані запити</a></li>
+    {% if gsc %}<li><a href="#gsc">Пошук Google</a></li>{% endif %}
+    {% if chart_ig or fb_cards %}<li><a href="#social">Соцмережі</a></li>{% endif %}
+    <li><a href="#data">Дані та джерела</a></li>
+  </ul></div>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% if stale %}
+<div class="banner warning" role="status">Дані Google Trends не оновлювалися понад 2 дні. Показано останні доступні значення.</div>
+{% endif %}
+
+<section class="section" id="overview">
+  <div class="section-head">
+    <div>
+      <h2>Огляд</h2>
+      <p>Середній індекс інтересу за останні 4 тижні та зміна відносно попередніх 4 тижнів. Лінія показує динаміку за рік.</p>
+    </div>
+  </div>
+  {% if cards %}
+  <div class="kpis">
+    {% for c in cards %}
+    <article class="kpi">
+      <div class="kpi-label"><span class="swatch" style="background: {{ c.color }}"></span><span title="{{ c.keyword }}">{{ c.keyword }}</span></div>
+      <div class="kpi-row">
+        <div>
+          {% if c.value is none %}<div class="kpi-value muted">немає даних</div>
+          {% elif c.low %}<div class="kpi-value muted">замало запитів</div>
+          {% else %}<div class="kpi-value num">{{ c.value }}</div>{% endif %}
+          {% if c.delta is not none %}
+            {% if c.delta > 0 %}<span class="delta up">▲ <span class="num">{{ c.delta }}%</span></span>
+            {% elif c.delta < 0 %}<span class="delta down">▼ <span class="num">{{ c.delta|abs }}%</span></span>
+            {% else %}<span class="delta flat">без змін</span>{% endif %}
+          {% elif c.was_zero %}<span class="delta up">▲ <small>раніше 0</small></span>
+          {% elif c.value is not none and not c.low %}<span class="delta flat">немає порівняння</span>{% endif %}
+        </div>
+        {{ c.spark }}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty"><b>Ключових слів ще немає</b>Додайте пошукові запити в розділі «Керування».</div>
+  {% endif %}
+</section>
+
+<section class="section" id="trend">
+  <div class="section-head">
+    <div>
+      <h2>Динаміка пошукового інтересу</h2>
+      <p>Google Trends, Україна. Індекс від 0 до 100, де 100 — пік інтересу серед усіх запитів за період.
+        Значення відносні, це не кількість пошуків.</p>
+    </div>
+  </div>
+  <div class="card">
+    <input type="radio" name="range" id="range-12" class="visually-hidden" checked>
+    <input type="radio" name="range" id="range-7" class="visually-hidden">
+    <div class="seg" role="radiogroup" aria-label="Період">
+      <label for="range-12">12 місяців</label>
+      <label for="range-7">7 днів</label>
+    </div>
+    <div class="panels" style="margin-top: 12px">
+      <div class="panel-switch p-12">
+        {% if chart_12m %}{{ chart_12m }}{% else %}<div class="empty"><b>Немає даних за 12 місяців</b>З'являться після першого збору.</div>{% endif %}
+        <p class="card-foot">По тижнях. Натисніть на назву в легенді, щоб приховати лінію; двічі — щоб залишити тільки її.</p>
+      </div>
+      <div class="panel-switch p-7">
+        {% if chart_7d %}{{ chart_7d }}{% else %}<div class="empty"><b>Немає даних за 7 днів</b>З'являться після наступного збору.</div>{% endif %}
+        <p class="card-foot">По годинах, час київський.</p>
+      </div>
+    </div>
+  </div>
+
+  {% if noisy %}
+  <div class="card">
+    <h3>Неоднозначні запити: {{ noisy|join(', ') }}</h3>
+    <p class="hint">Ці запити часто стосуються інших тем (наприклад, «ual» — біржовий тікер United Airlines), тому їх винесено окремо й не враховано в огляді та регіонах.</p>
+    {% if chart_noisy %}{{ chart_noisy }}{% else %}<div class="empty">Немає даних</div>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="section" id="regions">
+  <div class="section-head">
+    <div>
+      <h2>Інтерес за областями</h2>
+      <p>Сумарний індекс основних запитів за 12 місяців. Наведіть на стовпець, щоб побачити розбивку за запитами.</p>
+    </div>
+  </div>
+  <div class="card">
+    {% if chart_regions %}
+      {% if top_regions %}
+      <p class="hint">Найвищий інтерес:
+        {% for r in top_regions %}<b>{{ r.region }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+      {% endif %}
+      {{ chart_regions }}
+      <p class="card-foot">Google показує лише області з достатньою кількістю пошуків.</p>
+    {% else %}
+      <div class="empty"><b>Регіональних даних ще немає</b>Для запитів з малим обсягом Google не показує розбивку за областями.</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section" id="related">
+  <div class="section-head">
+    <div>
+      <h2>Пов'язані запити</h2>
+      <p>Що ще шукають люди разом із нашими запитами{% if related_date %} (зріз за {{ related_date }}){% endif %}.</p>
+    </div>
+  </div>
+  <div class="card">
+    {% if related %}
+      {% for b in related %}<input type="radio" name="rq" id="rq-{{ loop.index }}" class="visually-hidden" {% if loop.first %}checked{% endif %}>{% endfor %}
+      <div class="kw-tabs" role="radiogroup" aria-label="Запит">
+        {% for b in related %}
+        <label class="chip" for="rq-{{ loop.index }}">{{ b.keyword }}{% if b.keyword in noisy %} <span class="tag warning">неоднозначний</span>{% endif %}</label>
+        {% endfor %}
+      </div>
+      <div class="rq-panels">
+        {% for b in related %}
+        <div class="rq-panel rq-{{ loop.index }}">
+          <div class="rq-cols">
+            <div>
+              <h4>Найпопулярніші</h4>
+              {% if b.top %}
+              <div class="table-wrap"><table>
+                <thead><tr><th>Запит</th><th class="bar-cell">Популярність</th><th class="num">Індекс</th></tr></thead>
+                <tbody>{% for r in b.top %}
+                  <tr><td>{{ r.query }}</td><td class="bar-cell"><div class="bar"><span style="width: {{ r.value }}%"></span></div></td><td class="num">{{ r.value }}</td></tr>
+                {% endfor %}</tbody>
+              </table></div>
+              {% else %}<div class="empty">Немає даних</div>{% endif %}
+            </div>
+            <div>
+              <h4>Найшвидше зростають</h4>
+              {% if b.rising %}
+              <div class="table-wrap"><table>
+                <thead><tr><th>Запит</th><th class="num">Зростання</th></tr></thead>
+                <tbody>{% for r in b.rising %}
+                  <tr><td>{{ r.query }}</td><td class="num">{% if r.label == 'різке зростання' %}<span class="tag good">{{ r.label }}</span>{% else %}{{ r.label }}{% endif %}</td></tr>
+                {% endfor %}</tbody>
+              </table></div>
+              {% else %}<div class="empty">Немає даних</div>{% endif %}
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty"><b>Пов'язаних запитів ще немає</b>Google показує їх лише для запитів з достатнім обсягом.</div>
+    {% endif %}
+  </div>
+</section>
+
+{% if gsc %}
+<section class="section" id="gsc">
+  <div class="section-head">
+    <div>
+      <h2>Пошук Google по сайту ual.ua</h2>
+      <p>Google Search Console, останні 28 днів ({{ gsc.period }}). Зміна порівняно з попередніми 28 днями.</p>
+    </div>
+  </div>
+  <div class="kpis" style="margin-bottom: 16px">
+    {% for k in gsc.kpis %}
+    <article class="kpi">
+      <div class="kpi-label"><span>{{ k.label }}</span></div>
+      <div class="kpi-value num">{{ k.value }}</div>
+      {% if k.delta is not none %}
+        {% set better = (k.delta > 0) == k.good_up %}
+        {% if k.delta == 0 %}<span class="delta flat">без змін</span>
+        {% else %}<span class="delta {{ 'up' if better else 'down' }}">{{ '▲' if k.delta > 0 else '▼' }} <span class="num">{{ k.delta|abs }}%</span></span>{% endif %}
+      {% else %}<span class="delta flat">немає порівняння</span>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  <div class="grid-2">
+    <div class="card"><h3>Кліки по днях</h3>{{ gsc.chart_clicks }}</div>
+    <div class="card"><h3>Покази по днях</h3>{{ gsc.chart_impr }}</div>
+  </div>
+  {% if gsc.table %}
+  <div class="card" style="margin-top: 16px">
+    <h3>Найпопулярніші запити</h3>
+    <p class="hint">Позиція — середня, зважена на покази. Позначка «бренд» означає, що запит містить одне з наших ключових слів.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Запит</th><th class="num">Кліки</th><th class="num">Покази</th><th class="num">CTR</th><th class="num">Позиція</th></tr></thead>
+      <tbody>{% for r in gsc.table %}
+        <tr><td>{{ r.query }}{% if r.is_brand %} <span class="tag brand">бренд</span>{% endif %}</td>
+          <td class="num">{{ r.clicks|int }}</td><td class="num">{{ r.impressions|int }}</td>
+          <td class="num">{{ r.ctr }}%</td><td class="num">{{ r.position }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if chart_ig or fb_cards %}
+<section class="section" id="social">
+  <div class="section-head">
+    <div>
+      <h2>Соцмережі</h2>
+      <p>Офіційні API Meta. Instagram показує кількість нових публікацій за хештегами за останні 24 години на момент збору.</p>
+    </div>
+  </div>
+  <div class="grid-2">
+    {% if chart_ig %}<div class="card"><h3>Instagram: публікації за хештегами</h3>{{ chart_ig }}</div>{% endif %}
+    {% if fb_cards %}
+    <div class="card">
+      <h3>Facebook: офіційна сторінка</h3>
+      <div class="kpis" style="margin: 12px 0">
+        {% for k in fb_cards %}
+        <article class="kpi">
+          <div class="kpi-label"><span>{{ k.label }}</span></div>
+          <div class="kpi-value num">{{ k.value }}</div>
+          {% if k.delta is not none %}<span class="delta {{ 'up' if k.delta > 0 else ('down' if k.delta < 0 else 'flat') }}"><span class="num">{{ '%+d'|format(k.delta) }}</span> <small>за тиждень</small></span>{% endif %}
+        </article>
+        {% endfor %}
+      </div>
+      {% if chart_fb %}{{ chart_fb }}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<section class="section" id="data">
+  <div class="section-head">
+    <div>
+      <h2>Дані та джерела</h2>
+      <p>Усі дані можна завантажити у форматі CSV. Історія накопичується з кожним збором.</p>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Стан джерел</h3>
+      <div class="sources" style="margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr))">
+        {% for s in status %}
+        <div class="source">
+          <div class="source-head"><span class="source-name">{{ s.name }}</span><span class="tag {{ s.tone }}"><span aria-hidden="true">{{ s.icon }}</span> {{ s.label }}</span></div>
+          {% if s.last_ok %}<p>Останній успішний збір: <span class="num">{{ s.last_ok }}</span></p>
+          {% elif s.tone != 'neutral' %}<p>Успішних зборів ще не було</p>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card">
+      <h3>Завантажити дані</h3>
+      {% if csv_files %}
+      <div class="downloads" style="margin-top: 12px">
+        {% for f in csv_files %}<a class="btn secondary small" href="{{ url_for('csv_file', name=f.name) }}" download>{{ f.name }}.csv <span style="color: var(--text-3)">{{ f.size }}</span></a>{% endfor %}
+      </div>
+      {% else %}<div class="empty">Файлів ще немає</div>{% endif %}
+      <h3 style="margin-top: 20px">Як читати дані</h3>
+      <ul class="note-list">
+        <li>Google Trends не дає кількість пошуків, лише відносний індекс. Запити порівнюються між собою через спільне слово «{{ anchor }}».</li>
+        <li>Запити з дуже малим обсягом Google показує як 0.</li>
+        <li>Пошукові запити: {{ keywords|join(', ') }}.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block footer_right %}Джерела: Google Trends, Google Search Console, Meta Graph API · <a href="{{ url_for('admin') }}" rel="nofollow">Керування</a>{% endblock %}

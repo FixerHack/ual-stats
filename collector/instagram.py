@@ -15,19 +15,10 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from collector.meta import graph_get, next_page_url
-from config import Settings, env_list, now_kyiv, today_kyiv
+from config import Settings, now_kyiv, today_kyiv
 
 log = logging.getLogger(__name__)
 
-DEFAULT_HASHTAGS = [
-    "ual",
-    "уал",
-    "ualua",
-    "юал",
-    "українськаакадеміялідерства",
-    "ukrainianleadershipacademy",
-    "академіялідерства",
-]
 MAX_PAGES = 10  # 10 × 50 = 500 постів на хештег максимум
 
 
@@ -73,7 +64,7 @@ def collect(settings: Settings) -> pd.DataFrame:
         return pd.DataFrame()
     user_id, token = os.environ["IG_USER_ID"], _token()
     rows = []
-    for raw in env_list("IG_HASHTAGS", DEFAULT_HASHTAGS):
+    for raw in settings.hashtags:
         tag = raw.lstrip("#").lower()
         try:
             hid = _hashtag_id(user_id, token, tag)

@@ -3,7 +3,11 @@
 venv/
 __pycache__/
 *.pyc
+*.tmp
 .DS_Store
+# дані й патерни живуть локально (див. README → Резервна копія)
+data/*
+!data/.gitkeep
 # ключі сервісних акаунтів
 *service-account*.json
 credentials*.json

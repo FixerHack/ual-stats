@@ -1,0 +1,89 @@
+"""Збір усіх джерел у CSV. Помилка одного джерела не зупиняє інші."""
+
+from __future__ import annotations
+
+import importlib
+import logging
+from typing import Any
+
+import storage
+from config import Settings, now_kyiv
+
+log = logging.getLogger(__name__)
+
+OPTIONAL_SOURCES: dict[str, str] = {
+    "gsc": "collector.gsc",
+    "instagram": "collector.instagram",
+    "facebook": "collector.facebook",
+}
+ALL_SOURCES: list[str] = ["trends", *OPTIONAL_SOURCES]
+SOURCE_TITLES: dict[str, str] = {
+    "trends": "Google Trends",
+    "gsc": "Google Search Console",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+}
+
+
+def record(status: dict[str, Any], name: str, state: str, rows: int = 0, message: str = "") -> None:
+    """Оновлює статус джерела, зберігаючи час останнього успіху."""
+    now = now_kyiv().isoformat(timespec="seconds")
+    prev = status.get(name, {})
+    status[name] = {
+        "state": state,
+        "rows": rows,
+        "message": message,
+        "checked_at": now,
+        "last_ok": now if state in ("ok", "partial") else prev.get("last_ok"),
+    }
+
+
+def run_trends(settings: Settings, status: dict[str, Any]) -> bool:
+    """Збирає Google Trends; повертає True, якщо були помилки."""
+    try:
+        trends = importlib.import_module("collector.trends")
+        frames, errors = trends.collect(settings)
+        rows = sum(storage.save(name, df) for name, df in frames.items())
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Trends: збій")
+        record(status, "trends", "error", message=str(exc))
+        return True
+    if errors and not frames:
+        record(status, "trends", "error", message="; ".join(errors)[:500])
+        return True
+    if errors:
+        record(status, "trends", "partial", rows, "; ".join(errors)[:500])
+        return True
+    record(status, "trends", "ok", rows)
+    return False
+
+
+def run_optional(name: str, settings: Settings, status: dict[str, Any]) -> bool:
+    """Запускає опційне джерело; повертає True, якщо була помилка."""
+    try:
+        module = importlib.import_module(OPTIONAL_SOURCES[name])
+        if not module.is_configured():
+            log.info("%s: не налаштовано, пропускаю", name)
+            record(status, name, "skipped")
+            return False
+        df = module.collect(settings)
+        rows = storage.save(name, df)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("%s: збій", name)
+        record(status, name, "error", message=str(exc))
+        return True
+    record(status, name, "ok", rows)
+    return False
+
+
+def collect_all(settings: Settings, sources: list[str] | None = None) -> tuple[dict[str, Any], bool]:
+    """Запускає вибрані джерела; повертає (статус, чи були помилки)."""
+    selected = [s for s in (sources or ALL_SOURCES) if s in ALL_SOURCES]
+    log.info("Збір: %s", ", ".join(selected) or "—")
+    status = storage.load_status()
+    failed = False
+    for name in selected:
+        failed |= run_trends(settings, status) if name == "trends" else run_optional(name, settings, status)
+        storage.save_status(status)  # зберігаємо після кожного джерела
+    log.info("Збір завершено%s", " з помилками" if failed else "")
+    return status, failed

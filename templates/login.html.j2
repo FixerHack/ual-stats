@@ -1,0 +1,19 @@
+{% extends "base.html.j2" %}
+{% block title %}Вхід у керування{% endblock %}
+{% block meta %}<meta name="robots" content="noindex">{% endblock %}
+{% block subheading %}Керування статистикою{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card">
+    <h3 style="font-size: 18px">Вхід у керування</h3>
+    <p class="hint">Тут можна додавати пошукові запити й хештеги та запускати збір даних.</p>
+    {% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label for="password" style="font-size: 14px; font-weight: 500">Пароль</label>
+      <input type="password" id="password" name="password" required autocomplete="current-password" autofocus>
+      <button class="btn" type="submit">Увійти</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

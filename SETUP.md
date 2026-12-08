@@ -1,87 +1,113 @@
-# Підключення джерел статистики
+# Підключення: покроково
 
-Інструкція для репозиторію `FixerHack/ual-stats`. Кожен розділ самодостатній: підключайте лише
-потрібні джерела. Джерело без ключів просто пропускається, у блоці «Стан джерел» на сайті воно
-матиме статус «не налаштовано».
+Кожен розділ самодостатній. Обов'язкові розділи 1–3, решта за потреби. Джерело без ключів
+просто пропускається, а на сайті в блоці «Стан джерел» матиме статус «Не налаштовано».
 
 | # | Частина | Обов'язково | Що потрібно | Час |
 |---|---|---|---|---|
-| 1 | [GitHub Pages і Actions](#1-github-pages-і-actions) | так | репозиторій | 5 хв |
-| 2 | [Google Trends](#2-google-trends) | так | нічого | 0 хв |
-| 3 | [Локальний запуск (fallback)](#3-локальний-запуск-fallback-для-google-trends) | рекомендовано | Mac із Python 3.11+ | 10 хв |
-| 4 | [Google Search Console](#4-google-search-console) | ні | доступ власника до ual.ua в GSC | 15 хв |
-| 5 | [Instagram](#5-instagram) | ні | Instagram Business/Creator, сторінка Facebook, Meta App | 30–60 хв + рев'ю Meta |
-| 6 | [Facebook](#6-facebook) | ні | права адміністратора сторінки | 20 хв |
-| 7 | [Ключові слова та хештеги](#7-ключові-слова-та-хештеги) | ні | — | 2 хв |
+| 1 | [Перший запуск на Mac](#1-перший-запуск-на-mac) | так | Python 3.11+ | 5 хв |
+| 2 | [ngrok: публічне посилання](#2-ngrok-публічне-посилання) | так | акаунт ngrok | 10 хв |
+| 3 | [Автозапуск і робота 24/7](#3-автозапуск-і-робота-247) | рекомендовано | — | 10 хв |
+| 4 | [Керування пошуковими запитами](#4-керування-пошуковими-запитами) | — | пароль адміна | 2 хв |
+| 5 | [Google Trends](#5-google-trends) | так (працює одразу) | — | 0 хв |
+| 6 | [Google Search Console](#6-google-search-console) | ні | доступ власника до ual.ua в GSC | 15 хв |
+| 7 | [Instagram](#7-instagram) | ні | Instagram Business/Creator, сторінка Facebook, застосунок Meta | 30–60 хв + рев'ю Meta |
+| 8 | [Facebook](#8-facebook) | ні | права адміністратора сторінки | 20 хв |
+| 9 | [Вимкнути старий GitHub Pages](#9-вимкнути-старий-github-pages) | так | доступ до репозиторію | 1 хв |
 
-Секрети (ключі й токени) зберігаються лише в **GitHub → Settings → Secrets and variables → Actions**
-або в локальному `.env`, який не комітиться. Ніколи не додавайте їх у файли репозиторію.
+Усі ключі, токени й паролі зберігаються **лише у файлі `.env`** у папці проєкту. Він не комітиться
+в git. Після кожної зміни `.env` перезапустіть сервер.
 
 ---
 
-## 1. GitHub Pages і Actions
+## 1. Перший запуск на Mac
 
-Статус: вже налаштовано (репозиторій публічний, Pages збирається з GitHub Actions).
-
-Якщо потрібно налаштувати заново:
-
-1. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
-2. **Settings → Actions → General → Workflow permissions → Read and write permissions**, щоб
-   workflow міг комітити `data/` і `docs/`.
-3. Перший запуск: **Actions → Update ual.ua stats → Run workflow** або з терміналу:
+1. Перевірте Python (потрібна версія 3.11 або новіша):
    ```bash
-   gh workflow run update.yml -R FixerHack/ual-stats
+   python3 --version
    ```
-4. Сайт: https://fixerhack.github.io/ual-stats/
+   Якщо версія старіша, встановіть новішу: `brew install python@3.12`.
 
-**Розклад:** щодня о 05:17 UTC (07:17 за Києвом узимку, 08:17 улітку). Змінити його можна в
-`.github/workflows/update.yml`, рядок `cron`.
+2. Створіть `.env` із шаблону:
+   ```bash
+   cd ~/Desktop/projects/ual-stats
+   cp .env.example .env
+   open -e .env
+   ```
 
-**Перевірка:** у вкладці Actions останній запуск зелений, а на сайті в блоці «Останнє оновлення»
-стоїть сьогоднішня дата.
+3. Задайте пароль адміністратора `ADMIN_PASSWORD`. Сайт буде публічним, тож пароль має бути
+   довгим, від 12 символів. Згенерувати його можна так:
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(18))"
+   ```
 
----
-
-## 2. Google Trends
-
-Ключі не потрібні, джерело працює одразу.
-
-**Що збирається:** динаміка за 12 місяців (по тижнях), за 7 днів (по годинах), інтерес за областями
-та пов'язані запити (related queries).
-
-**Відома проблема:** Google часто блокує IP-адреси GitHub Actions (помилка 429 Too Many Requests).
-Тоді на сайті Trends має статус «частково» або «помилка», а запуск у вкладці Actions червоний.
-Інші джерела при цьому все одно оновлюються. Рішення описане в розділі 3.
-
-**Налаштування** (необов'язково, через **Settings → Secrets and variables → Actions → Variables**):
-
-| Змінна | За замовчуванням | Призначення |
-|---|---|---|
-| `TRENDS_KEYWORDS` | див. розділ 7 | список запитів через кому |
-| `TRENDS_ANCHOR` | `уал` | якірне слово для порівняння між пачками |
-| `TRENDS_NOISY_KEYWORDS` | `ual` | слова на окремому графіку (United Airlines) |
+4. Запустіть сайт без ngrok, щоб перевірити, що все працює:
+   ```bash
+   ./scripts/start.sh --local
+   ```
+   Відкрийте http://127.0.0.1:8077, увійдіть на http://127.0.0.1:8077/admin і на сторінці
+   **Збір даних** натисніть **Запустити збір**. Google Trends збирається приблизно 10–15 хвилин.
+   Зупинити сервер: `Ctrl+C`.
 
 ---
 
-## 3. Локальний запуск (fallback для Google Trends)
+## 2. ngrok: публічне посилання
 
-Запуск з вашого домашнього IP рідко отримує 429.
+ngrok відкриває локальний сервер в інтернет за постійною адресою на кшталт
+`https://ual-stats.ngrok-free.app`. Саме це посилання розміщується на сайті академії.
 
-### Одноразовий запуск
+1. **Встановіть ngrok:**
+   ```bash
+   brew install ngrok
+   ```
 
-```bash
-cd ~/Desktop/projects/ual-stats
-git pull
-./scripts/run_local.sh
-```
+2. **Зареєструйтеся** на https://dashboard.ngrok.com/signup (безкоштовного плану достатньо).
 
-Скрипт створює `.venv` (якщо його немає), встановлює залежності, запускає збір (10–15 хв), комітить
-`data/` і `docs/` та пушить. Push автоматично деплоїть сайт.
+3. **Підключіть токен.** Скопіюйте його в dashboard → **Getting Started → Your Authtoken**:
+   ```bash
+   ngrok config add-authtoken <ВАШ_ТОКЕН>
+   ```
 
-Пушить скрипт тільки тоді, коли `git push` працює з цієї папки без пароля, тобто коли налаштовано SSH-ключ
-або `gh auth login`.
+4. **Отримайте статичний домен.** Dashboard → **Domains** (або **Universal Gateway → Domains**) →
+   **Create Domain** / **+ New Domain**. На безкоштовному плані дається один домен, наприклад
+   `ual-stats.ngrok-free.app`. Без нього адреса змінюватиметься після кожного перезапуску.
 
-### Щоденний автозапуск на Mac (launchd)
+5. **Впишіть домен у `.env`** (без `https://`):
+   ```
+   NGROK_DOMAIN=ual-stats.ngrok-free.app
+   ```
+
+6. **Запустіть:**
+   ```bash
+   ./scripts/start.sh
+   ```
+   У терміналі з'явиться екран ngrok зі статусом `online`. Сайт тепер доступний за адресою
+   `https://<NGROK_DOMAIN>`, а керування за `https://<NGROK_DOMAIN>/admin`.
+
+7. **Додайте посилання на сайт академії**, наприклад кнопкою «Статистика» з адресою
+   `https://<NGROK_DOMAIN>`.
+
+**Що варто знати:**
+- На безкоштовному плані ngrok показує відвідувачам сторінку-попередження «You are about to visit…»,
+  яку треба один раз підтвердити кнопкою **Visit Site**. На платних планах її немає.
+- Якщо комп'ютер вимкнений або сервер не запущений, за посиланням з'явиться помилка ngrok
+  (`ERR_NGROK_3200`). Як цього уникнути, описано в розділі 3.
+- У старих версіях ngrok замість `--url` використовувався прапорець `--domain`. Якщо `start.sh` видає
+  помилку про `--url`, оновіть ngrok: `brew upgrade ngrok`.
+
+---
+
+## 3. Автозапуск і робота 24/7
+
+Сайт і щоденний збір працюють, лише поки ввімкнений комп'ютер і запущено `start.sh`.
+
+### Не давати Mac засинати
+- `start.sh` сам запускає `caffeinate`, тож, поки працює сервер, Mac не засинає від бездіяльності.
+- Для ноутбука: **Системні параметри → Акумулятор → Параметри… → «Запобігати автоматичному переходу
+  в режим сну при вимкненому дисплеї» (від мережевого адаптера)**. Тримайте ноутбук на зарядці.
+- Закрита кришка MacBook без зовнішнього монітора все одно призводить до сну.
+
+### Автозапуск після перезавантаження (launchd)
 
 1. Створіть файл `~/Library/LaunchAgents/ua.ual.stats.plist`:
    ```xml
@@ -94,10 +120,12 @@ git pull
      <array>
        <string>/bin/bash</string>
        <string>-lc</string>
-       <string>cd ~/Desktop/projects/ual-stats &amp;&amp; git pull --rebase &amp;&amp; ./scripts/run_local.sh</string>
+       <string>cd ~/Desktop/projects/ual-stats &amp;&amp; ./scripts/start.sh</string>
      </array>
-     <key>StartCalendarInterval</key>
-     <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+     <key>EnvironmentVariables</key>
+     <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+     <key>RunAtLoad</key><true/>
+     <key>KeepAlive</key><true/>
      <key>StandardOutPath</key><string>/tmp/ual-stats.log</string>
      <key>StandardErrorPath</key><string>/tmp/ual-stats.log</string>
    </dict>
@@ -107,89 +135,133 @@ git pull
    ```bash
    launchctl load ~/Library/LaunchAgents/ua.ual.stats.plist
    ```
-3. Лог буде в `/tmp/ual-stats.log`. Якщо Mac спав о 10:00, launchd запустить задачу після пробудження.
+3. Журнал знаходиться в `/tmp/ual-stats.log`. Якщо процес упаде, launchd перезапустить його сам.
 
-Щоб вимкнути: `launchctl unload ~/Library/LaunchAgents/ua.ual.stats.plist`.
+Вимкнути автозапуск: `launchctl unload ~/Library/LaunchAgents/ua.ual.stats.plist`.
+
+Перш ніж вмикати автозапуск, закрийте `start.sh`, запущений вручну: два ngrok-тунелі на один домен
+одночасно працювати не можуть.
+
+### Розклад збору
+
+У `.env` за замовчуванням:
+```
+SCHEDULE_TIME=07:15     # щодня за Києвом
+SCHEDULE_ENABLED=1      # 0 вимикає автозбір
+```
+Якщо в цей час комп'ютер спав, збір запуститься приблизно через хвилину після пробудження
+(або після запуску сервера).
 
 ---
 
-## 4. Google Search Console
+## 4. Керування пошуковими запитами
 
-Дає реальні цифри з Google-пошуку по сайту ual.ua: за якими запитами його знаходять, скільки показів,
-кліків і яка середня позиція. Це найточніше джерело, бо дані йдуть безпосередньо з вашого сайту.
+Сторінка `https://<NGROK_DOMAIN>/admin` (або http://127.0.0.1:8077/admin), пароль — `ADMIN_PASSWORD`.
+
+**Пошукові запити Google Trends**
+- **Додати:** введіть запит, наприклад «академія лідерства київ», і натисніть **Додати**. Великі й малі
+  літери не важливі. Ставте галочку «неоднозначний», якщо запит може стосуватися іншої теми.
+- **Видалити:** кнопка **Видалити**. Історія лишається в CSV, але на сторінці запит більше не показується.
+- **Неоднозначний / основний:** неоднозначні запити показуються на окремому графіку й не входять
+  в огляд і регіони. Так позначено, наприклад, `ual` через United Airlines.
+- **Зробити якорем:** якір — запит, через який порівнюються пачки. Обирайте той, у якого
+  найстабільніший ненульовий обсяг (зараз це `уал`). Якір не можна видалити.
+- Не більше 25 запитів. Кожні 4 нові запити додають пачку, тобто ~6 запитів до Google, ~4 хв збору
+  і вищий ризик блокування.
+
+**Хештеги Instagram:** додаються без `#` і без пробілів, видаляються кнопкою «×». Instagram дозволяє
+перевіряти не більше 30 різних хештегів за 7 днів, тому не змінюйте список занадто часто.
+
+**Збір даних:** кнопка **Запустити збір** з вибором джерел. Поки збір триває, сторінка оновлюється
+кожні 15 секунд і показує журнал. Нові запити з'являться на сайті після збору.
+
+Зміни зберігаються в `data/patterns.json`.
+
+---
+
+## 5. Google Trends
+
+Ключі не потрібні, джерело працює одразу.
+
+**Що збирається:** динаміка за 12 місяців (по тижнях), за 7 днів (по годинах), інтерес за областями,
+пов'язані запити.
+
+**Блокування (429):** коли Google обмежує запити, Trends отримує статус «Частково» або «Помилка».
+Дані з інших джерел зберігаються. Повторіть збір пізніше через Керування. З домашнього IP блокування
+трапляється рідко.
+
+**Додаткові налаштування в `.env`** (необов'язково):
+
+| Змінна | За замовчуванням | Призначення |
+|---|---|---|
+| `TRENDS_GEO` | `UA` | країна |
+| `TRENDS_HL` | `uk-UA` | мова |
+| `TRENDS_CATEGORY` | `0` | категорія Google Trends (0 = всі) |
+| `TRENDS_MIN_SLEEP` / `TRENDS_MAX_SLEEP` | `20` / `60` | пауза між запитами, с |
+
+---
+
+## 6. Google Search Console
+
+Дає реальні цифри Google-пошуку по сайту ual.ua: за якими запитами його знаходять, скільки показів,
+кліків і яка середня позиція. Це найточніше джерело, бо дані надходять безпосередньо з сайту.
 
 **Потрібно:** права власника ресурсу ual.ua у Search Console. Якщо сайт ще не підтверджено, зробіть
 це на https://search.google.com/search-console (найпростіше через DNS-запис TXT у реєстратора домену).
 
 ### Кроки
 
-1. **Створіть проєкт у Google Cloud**
-   https://console.cloud.google.com → вибір проєкту зверху → **New project** → назва, наприклад, `ual-stats`.
+1. **Створіть проєкт у Google Cloud:** https://console.cloud.google.com → вибір проєкту зверху →
+   **New project** → назва, наприклад, `ual-stats`.
 
-2. **Увімкніть API**
-   **APIs & Services → Library**, знайдіть **Google Search Console API** і натисніть **Enable**.
+2. **Увімкніть API:** **APIs & Services → Library** → **Google Search Console API** → **Enable**.
 
-3. **Створіть сервісний акаунт**
-   **IAM & Admin → Service accounts → Create service account** → назва `ual-stats-reader` →
-   **Done**. Ролі в Google Cloud не потрібні.
+3. **Створіть сервісний акаунт:** **IAM & Admin → Service accounts → Create service account** →
+   назва `ual-stats-reader` → **Done**. Ролі в Google Cloud не потрібні.
 
-4. **Створіть JSON-ключ**
-   Відкрийте сервісний акаунт → **Keys → Add key → Create new key → JSON**. Файл завантажиться
-   автоматично. Зберігайте його в надійному місці і не комітьте.
-   Скопіюйте e-mail акаунта, він має вигляд `ual-stats-reader@<project>.iam.gserviceaccount.com`.
+4. **Створіть JSON-ключ:** відкрийте сервісний акаунт → **Keys → Add key → Create new key → JSON**.
+   Перемістіть файл у надійне місце поза проєктом, наприклад `~/keys/ual-stats-gsc.json`.
+   Скопіюйте e-mail акаунта виду `ual-stats-reader@<project>.iam.gserviceaccount.com`.
 
    Якщо створення ключа заблоковане політикою організації (`iam.disableServiceAccountKeyCreation`),
-   створіть проєкт в особистому акаунті Google, а не в організаційному.
+   створіть проєкт в особистому акаунті Google.
 
-5. **Дайте сервісному акаунту доступ у Search Console**
-   Search Console → ресурс ual.ua → **Налаштування → Користувачі й дозволи → Додати користувача** →
-   вставте e-mail сервісного акаунта → дозвіл **Обмежений** → **Додати**.
+5. **Дайте доступ у Search Console:** ресурс ual.ua → **Налаштування → Користувачі й дозволи →
+   Додати користувача** → e-mail сервісного акаунта → дозвіл **Обмежений**.
 
-6. **Визначте назву ресурсу**
-   - доменний ресурс (у списку показується як `ual.ua`): `sc-domain:ual.ua`
-   - ресурс з префіксом URL (`https://ual.ua/`): `https://ual.ua/` зі слешем у кінці
-
-7. **Додайте секрети в GitHub**
-   ```bash
-   gh secret set GSC_CREDENTIALS_JSON -R FixerHack/ual-stats < ~/Downloads/<файл-ключа>.json
+6. **Впишіть у `.env`:**
    ```
-   ```bash
-   gh secret set GSC_SITE_URL -R FixerHack/ual-stats --body "sc-domain:ual.ua"
-   ```
-
-8. **Для локального запуску** додайте в `.env`:
-   ```
-   GOOGLE_APPLICATION_CREDENTIALS=/повний/шлях/до/ключа.json
+   GOOGLE_APPLICATION_CREDENTIALS=/Users/<ви>/keys/ual-stats-gsc.json
    GSC_SITE_URL=sc-domain:ual.ua
    ```
+   `sc-domain:ual.ua` використовується для доменного ресурсу; для ресурсу з префіксом URL вкажіть
+   `https://ual.ua/`.
 
-### Перевірка
-
-```bash
-.venv/bin/python main.py --only gsc
-```
-
-Успіх: у логу рядок `GSC sc-domain:ual.ua: N рядків`, на сайті з'являється блок «Google Search Console».
+7. **Перезапустіть сервер і перевірте:**
+   ```bash
+   .venv/bin/python main.py collect --only gsc
+   ```
+   Успіх виглядає так: у журналі рядок `GSC sc-domain:ual.ua: N рядків`, а на сайті з'являється розділ
+   «Пошук Google по сайту ual.ua».
 
 | Помилка | Причина |
 |---|---|
 | `403 User does not have sufficient permission` | сервісний акаунт не додано в GSC (крок 5) або неправильний `GSC_SITE_URL` |
 | `403 ... API has not been used in project` | API не ввімкнено (крок 2) |
-| 0 рядків | сайт новий або дані ще не з'явилися; GSC має затримку 2–3 дні |
+| 0 рядків | новий сайт або дані ще не з'явилися; GSC має затримку 2–3 дні |
 
 ---
 
-## 5. Instagram
+## 7. Instagram
 
-Рахує, скільки нових публікацій з'явилося за 24 години за хештегами (#уал,
-#українськаакадеміялідерства тощо). Використовується **лише офіційне Instagram Graph API**, без
-скрапінгу.
+Рахує нові публікації за 24 години за хештегами (#уал, #українськаакадеміялідерства тощо). Працює
+**лише через офіційне Instagram Graph API**, без скрапінгу.
 
 **Обмеження Meta:**
 - API віддає пости лише за останні 24 години, тому графік показує «публікацій за добу»;
-- не більше **30 унікальних хештегів за 7 днів** на акаунт;
-- для пошуку за хештегами потрібна функція **Instagram Public Content Access**. Щоб застосунок
-  працював у режимі Live, її може знадобитися пройти через App Review.
+- не більше **30 різних хештегів за 7 днів** на акаунт;
+- для пошуку за хештегами потрібна функція **Instagram Public Content Access**. Для режиму Live
+  її може знадобитися пройти через App Review.
 
 ### Що потрібно заздалегідь
 - Instagram-акаунт академії типу **Business** або **Creator**
@@ -200,111 +272,97 @@ git pull
 
 ### Кроки
 
-1. **Створіть застосунок Meta**
-   https://developers.facebook.com/apps → **Create app** → тип **Business** → назва `ual-stats`.
+1. **Створіть застосунок Meta:** https://developers.facebook.com/apps → **Create app** → тип
+   **Business** → назва `ual-stats`.
 
-2. **Додайте продукт Instagram**
-   У застосунку: **Add product → Instagram → Set up** → варіант **API setup with Facebook login**.
+2. **Додайте продукт Instagram:** **Add product → Instagram → Set up** → варіант
+   **API setup with Facebook login**.
 
-3. **Отримайте токен користувача**
-   https://developers.facebook.com/tools/explorer → виберіть свій застосунок → **User Token** →
-   додайте дозволи: `instagram_basic`, `pages_show_list`, `pages_read_engagement`,
+3. **Отримайте токен користувача:** https://developers.facebook.com/tools/explorer → виберіть
+   застосунок → **User Token** → дозволи `instagram_basic`, `pages_show_list`, `pages_read_engagement`,
    `business_management` → **Generate Access Token** → підтвердіть доступ до сторінки та Instagram.
 
-4. **Обміняйте його на довгостроковий токен (60 днів)**
-   App ID та App Secret знаходяться в **App settings → Basic**. Запит:
-   ```
-   https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=APP_ID&client_secret=APP_SECRET&fb_exchange_token=КОРОТКИЙ_ТОКЕН
-   ```
-   Відкрийте його в браузері; поле `access_token` у відповіді і є довгостроковий токен.
-   Не надсилайте це посилання нікому: у ньому секрет застосунку.
+4. **Отримайте токен, що довго діє.**
+   - **Рекомендовано, безстроковий:** Meta Business Suite → **Налаштування компанії → Користувачі →
+     Системні користувачі** → створіть системного користувача → призначте йому застосунок, сторінку
+     й Instagram-акаунт → **Generate token** з тими самими дозволами, «Термін дії: ніколи».
+   - **Або на 60 днів:** App ID та App Secret знаходяться в **App settings → Basic**. Відкрийте в браузері
+     ```
+     https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=APP_ID&client_secret=APP_SECRET&fb_exchange_token=КОРОТКИЙ_ТОКЕН
+     ```
+     Значення `access_token` у відповіді і є потрібний токен. Не надсилайте це посилання нікому:
+     у ньому секрет застосунку. Через 60 днів токен треба оновити.
 
-   **Безстроковий варіант (рекомендовано):** Meta Business Suite → **Налаштування компанії →
-   Користувачі → Системні користувачі** → створіть системного користувача → призначте йому
-   застосунок, сторінку й Instagram-акаунт → **Generate token** з тими самими дозволами,
-   «Термін дії: ніколи». Такий токен не треба оновлювати кожні 60 днів.
-
-5. **Дізнайтеся IG_USER_ID**
-   У Graph API Explorer виконайте `GET me/accounts`, знайдіть свою сторінку і скопіюйте її `id`.
-   Потім виконайте `GET <id сторінки>?fields=instagram_business_account`. Число в
+5. **Дізнайтеся IG_USER_ID:** у Graph API Explorer виконайте `GET me/accounts` і скопіюйте `id`
+   сторінки. Потім виконайте `GET <id сторінки>?fields=instagram_business_account`. Число в
    `instagram_business_account.id` і є `IG_USER_ID`. Це не username і не ID із профілю Instagram.
 
-6. **Увімкніть Instagram Public Content Access**
-   У застосунку: **App Review → Permissions and features** → **Instagram Public Content Access** →
-   **Request**. Поки застосунок у режимі Development, пошук за хештегами зазвичай працює для
-   адміністраторів застосунку. Якщо отримуєте помилку доступу, функцію треба пройти через рев'ю.
+6. **Увімкніть Instagram Public Content Access:** **App Review → Permissions and features** →
+   **Instagram Public Content Access** → **Request**. У режимі Development пошук за хештегами зазвичай
+   працює для адміністраторів застосунку. Якщо отримуєте помилку доступу, функцію треба пройти
+   через рев'ю.
 
-7. **Додайте секрети в GitHub** (команда попросить вставити значення):
-   ```bash
-   gh secret set IG_USER_ID -R FixerHack/ual-stats
+7. **Впишіть у `.env`:**
    ```
-   ```bash
-   gh secret set META_ACCESS_TOKEN -R FixerHack/ual-stats
+   IG_USER_ID=17841400000000000
+   META_ACCESS_TOKEN=EAAG...
    ```
 
-8. **Для локального запуску** додайте в `.env`: `IG_USER_ID=...` і `META_ACCESS_TOKEN=...`.
-
-### Перевірка
-
-```bash
-.venv/bin/python main.py --only instagram
-```
-
-Успіх: рядки `Instagram #уал: N постів за 24 год` у логу, на сайті з'являється графік Instagram.
+8. **Перезапустіть сервер і перевірте:**
+   ```bash
+   .venv/bin/python main.py collect --only instagram
+   ```
+   Успіх виглядає так: у журналі рядки `Instagram #уал: N постів за 24 год`, а на сайті з'являється
+   розділ «Соцмережі». Список хештегів змінюється в Керуванні (розділ 4).
 
 | Помилка | Причина |
 |---|---|
-| `OAuthException 190` | токен прострочений або неправильний: повторіть крок 4 |
+| `OAuthException 190` | токен прострочений або неправильний (крок 4) |
 | `OAuthException 10` / `200` | немає дозволу або Public Content Access (крок 6) |
 | `хештег #... не знайдено` | за цим хештегом ще немає публікацій |
-| `code 4` / `17` | ліміт запитів або 30 хештегів за тиждень: зменшіть `IG_HASHTAGS` |
+| `code 4` / `17` | ліміт запитів або 30 хештегів за тиждень: зменшіть список у Керуванні |
 
 ---
 
-## 6. Facebook
+## 8. Facebook
 
-Знімає щоденний зріз метрик **власної сторінки** академії: кількість підписників і вподобань,
-а за бажанням ще й insights. Чужі сторінки й пошук по Facebook Graph API не дозволяє, і скрапінгу
-тут немає.
+Щоденний зріз метрик **власної сторінки** академії: підписники, вподобання, а за бажанням і insights.
+Чужі сторінки й пошук Facebook Graph API не дозволяє, і скрапінгу тут немає.
 
 ### Кроки
 
-1. **Застосунок Meta:** можна використати той самий, що й для Instagram (розділ 5, крок 1).
+1. **Застосунок Meta:** можна використати той самий, що й для Instagram (розділ 7, крок 1).
 
-2. **Токен користувача** в Graph API Explorer з дозволами `pages_show_list`,
-   `pages_read_engagement`, `read_insights` (див. розділ 5, кроки 3–4) → обміняйте на довгостроковий.
+2. **Токен користувача:** у Graph API Explorer з дозволами `pages_show_list`, `pages_read_engagement`,
+   `read_insights`. Обміняйте його на 60-денний (розділ 7, крок 4).
 
-3. **Отримайте токен сторінки, який не прострочується**
-   У Graph API Explorer з **довгостроковим** токеном користувача виконайте `GET me/accounts`.
-   Для потрібної сторінки скопіюйте:
+3. **Отримайте токен сторінки без терміну дії:** у Graph API Explorer з **довгостроковим** токеном
+   користувача виконайте `GET me/accounts`. Для потрібної сторінки скопіюйте:
    - `id` — це `FB_PAGE_ID`;
-   - `access_token` — це `FB_PAGE_TOKEN`. Токен сторінки, отриманий з довгострокового токена
-     користувача, не має терміну дії.
+   - `access_token` — це `FB_PAGE_TOKEN`. Токен сторінки, отриманий із довгострокового токена
+     користувача, не прострочується.
 
-   Альтернатива: токен системного користувача (розділ 5, крок 4) з доступом до сторінки.
+   Інший варіант: токен системного користувача (розділ 7, крок 4) з доступом до сторінки.
 
-4. **Додайте секрети в GitHub:**
-   ```bash
-   gh secret set FB_PAGE_ID -R FixerHack/ual-stats
+4. **Впишіть у `.env`:**
    ```
-   ```bash
-   gh secret set FB_PAGE_TOKEN -R FixerHack/ual-stats
+   FB_PAGE_ID=100000000000000
+   FB_PAGE_TOKEN=EAAG...
    ```
 
-5. **Insights-метрики (необов'язково).** Meta регулярно змінює й деприкейтить назви метрик, тому
-   за замовчуванням збираються лише `followers_count` і `fan_count`. Щоб додати метрики, перевірте
-   актуальні назви в документації Page Insights і задайте змінну, наприклад:
-   ```bash
-   gh variable set FB_INSIGHT_METRICS -R FixerHack/ual-stats --body "page_post_engagements"
+5. **Insights (необов'язково).** Meta регулярно змінює назви метрик, тому за замовчуванням збираються
+   лише підписники й вподобання. Щоб додати метрики, перевірте актуальні назви в документації
+   Page Insights і впишіть у `.env`, наприклад:
+   ```
+   FB_INSIGHT_METRICS=page_post_engagements
    ```
 
-### Перевірка
-
-```bash
-.venv/bin/python main.py --only facebook
-```
-
-Успіх: рядок `Facebook '<назва сторінки>': N метрик` у логу, на сайті з'являється графік Facebook.
+6. **Перезапустіть сервер і перевірте:**
+   ```bash
+   .venv/bin/python main.py collect --only facebook
+   ```
+   Успіх виглядає так: у журналі рядок `Facebook '<назва сторінки>': N метрик`, а на сайті в розділі
+   «Соцмережі» з'являються картки Facebook.
 
 | Помилка | Причина |
 |---|---|
@@ -314,33 +372,19 @@ git pull
 
 ---
 
-## 7. Ключові слова та хештеги
+## 9. Вимкнути старий GitHub Pages
 
-**Поточні запити Google Trends:**
-`ual.ua`, `уал`, `ual`, `ula`, `юал`, `ual ua`, `Українська Академія Лідерства`,
-`Ukrainian Leadership Academy`, `академія лідерства`.
+Сайт більше не публікується через GitHub Pages, а workflow GitHub Actions видалено. Стара сторінка
+`fixerhack.github.io/ual-stats` залишиться зі старими даними, доки Pages не вимкнути.
 
-**Поточні хештеги Instagram:**
-`ual`, `уал`, `ualua`, `юал`, `українськаакадеміялідерства`, `ukrainianleadershipacademy`,
-`академіялідерства`.
+- Через інтерфейс: репозиторій → **Settings → Pages → Unpublish site** (або **Source: None**).
+- Або командою:
+  ```bash
+  gh api -X DELETE repos/FixerHack/ual-stats/pages
+  ```
 
-Змінити списки можна без правок коду, через GitHub Variables:
-
-```bash
-gh variable set TRENDS_KEYWORDS -R FixerHack/ual-stats --body "ual.ua,уал,Українська Академія Лідерства,Ukrainian Leadership Academy,академія лідерства"
-```
-
-Хештеги змінюються так само:
-
-```bash
-gh variable set IG_HASHTAGS -R FixerHack/ual-stats --body "уал,українськаакадеміялідерства,ukrainianleadershipacademy"
-```
-
-**Поради:**
-- Кожні 4 нові слова в Trends додають ще одну пачку, тобто 6 запитів до Google і вищий ризик 429.
-- Якірне слово (`TRENDS_ANCHOR`) має бути в списку і мати стабільний ненульовий обсяг.
-- Великі й малі літери для Google Trends не важливі.
-- Для Instagram хештеги пишуться без `#` і без пробілів.
+Секрети з GitHub (якщо ви їх додавали) теж більше не потрібні: **Settings → Secrets and variables →
+Actions** → видаліть їх. Тепер ключі зберігаються в `.env`.
 
 ---
 
@@ -348,7 +392,9 @@ gh variable set IG_HASHTAGS -R FixerHack/ual-stats --body "уал,українс
 
 | Що | Де дивитися |
 |---|---|
-| Чи пройшов щоденний запуск | GitHub → Actions → Update ual.ua stats |
-| Стан кожного джерела | сайт → «Відкриті дані» → «Стан джерел», або `data/status.json` |
-| Сирі дані | сайт → кнопки CSV, або папка `data/` у репозиторії |
-| Повний запуск локально | `.venv/bin/python main.py` (код 0 означає OK, 2 — якесь джерело впало) |
+| Чи працює сайт | `https://<NGROK_DOMAIN>` або http://127.0.0.1:8077 |
+| Чи живий сервер | http://127.0.0.1:8077/healthz → `{"ok": true}` |
+| Стан кожного джерела | сайт → «Дані та джерела», або Керування → «Збір даних» |
+| Журнал останнього збору | Керування → «Збір даних» |
+| Журнал сервера (автозапуск) | `/tmp/ual-stats.log` |
+| Сирі дані | кнопки CSV на сайті або папка `data/` |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +57,9 @@ def save(name: str, df: pd.DataFrame) -> int:
     old = load(name)
     merged = pd.concat([old, new], ignore_index=True) if not old.empty else new
     merged = merged.drop_duplicates(subset=keys, keep="last").sort_values(keys, kind="stable")
-    merged.to_csv(csv_path(name), index=False)
+    tmp = csv_path(name).with_suffix(".tmp")
+    merged.to_csv(tmp, index=False)
+    os.replace(tmp, csv_path(name))  # атомарно: сайт не прочитає напівзаписаний файл
     log.info("%s: +%d рядків, всього %d", name, len(new), len(merged))
     return len(merged)
 
@@ -74,4 +77,6 @@ def load_status() -> dict[str, Any]:
 def save_status(status: dict[str, Any]) -> None:
     """Записує статус джерел."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp = STATUS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, STATUS_FILE)
