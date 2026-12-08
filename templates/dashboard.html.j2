@@ -20,6 +20,10 @@
   #rq-{{ loop.index }}:checked ~ .kw-tabs label[for=rq-{{ loop.index }}] { background: var(--brand); border-color: var(--brand); color: #fff; }
   #rq-{{ loop.index }}:checked ~ .rq-panels .rq-{{ loop.index }} { display: block; }
   {% endfor %}
+  {% if mentions %}{% for t in mentions.tabs %}
+  #mt-{{ t.key }}:checked ~ .kw-tabs label[for=mt-{{ t.key }}] { background: var(--brand); border-color: var(--brand); color: #fff; }
+  #mt-{{ t.key }}:checked ~ .mt-panels .mt-{{ t.key }} { display: block; }
+  {% endfor %}{% endif %}
 </style>{% endblock %}
 
 {% block header_meta %}
@@ -37,6 +41,7 @@
     <li><a href="#trend">Динаміка</a></li>
     <li><a href="#regions">Регіони</a></li>
     <li><a href="#related">Пов'язані запити</a></li>
+    {% if mentions %}<li><a href="#mentions">Згадки</a></li>{% endif %}
     {% if gsc %}<li><a href="#gsc">Пошук Google</a></li>{% endif %}
     {% if chart_ig or fb_cards %}<li><a href="#social">Соцмережі</a></li>{% endif %}
     <li><a href="#data">Дані та джерела</a></li>
@@ -226,6 +231,83 @@
         <tr><td>{{ r.query }}{% if r.is_brand %} <span class="tag brand">бренд</span>{% endif %}</td>
           <td class="num">{{ r.clicks|int }}</td><td class="num">{{ r.impressions|int }}</td>
           <td class="num">{{ r.ctr }}%</td><td class="num">{{ r.position }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if mentions %}
+<section class="section" id="mentions">
+  <div class="section-head">
+    <div>
+      <h2>Згадки</h2>
+      <p>Публікації, знайдені за ключовими словами й хештегами: новини, сайти, Telegram, Instagram, Facebook, TikTok.
+        Усього <b class="num">{{ mentions.total }}</b>, нових за 7 днів <b class="num">{{ mentions.new }}</b>.</p>
+    </div>
+  </div>
+
+  <div class="kpis">
+    {% for c in mentions.cards %}
+    <article class="kpi">
+      <div class="kpi-label"><span class="swatch" style="background: {{ c.color }}" aria-hidden="true"></span><span>{{ c.label }}</span></div>
+      <div class="kpi-value num">{{ c.total }}</div>
+      <span class="delta {{ 'up' if c.new else 'flat' }}"><span class="num">+{{ c.new }}</span> <small>нових за 7 днів</small></span>
+    </article>
+    {% endfor %}
+  </div>
+
+  {% if mentions.chart %}
+  <div class="card" style="margin-top: 16px">
+    <h3>Нові згадки за тижнями</h3>
+    <p class="hint">За датою публікації; якщо платформа її не віддає — за датою, коли згадку знайдено.</p>
+    {{ mentions.chart }}
+  </div>
+  {% endif %}
+
+  <div class="card" style="margin-top: 16px">
+    <h3>Останні згадки</h3>
+    {% for t in mentions.tabs %}<input type="radio" name="mt" id="mt-{{ t.key }}" class="visually-hidden" {% if loop.first %}checked{% endif %}>{% endfor %}
+    <div class="kw-tabs" role="radiogroup" aria-label="Платформа">
+      {% for t in mentions.tabs %}<label class="chip" for="mt-{{ t.key }}">{{ t.label }} <span class="num muted-count">{{ t.count }}</span></label>{% endfor %}
+    </div>
+    <div class="mt-panels">
+      {% for t in mentions.tabs %}
+      <div class="mt-panel mt-{{ t.key }}">
+        <ul class="feed">
+          {% for m in t["items"] %}
+          <li class="feed-item">
+            <div class="feed-meta">
+              <span class="swatch" style="background: {{ m.color }}" aria-hidden="true"></span>
+              <span class="feed-platform">{{ m.platform }}</span>
+              {% if m.author %}<span class="feed-author">{{ m.author }}</span>{% endif %}
+              {% if m.date %}<span class="num">{{ m.date }}</span>{% endif %}
+              {% if m.new %}<span class="tag good">нове</span>{% endif %}
+            </div>
+            <a class="feed-link" href="{{ m.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ m.title or m.text or m.url }}</a>
+            {% if m.title and m.text %}<p class="feed-text">{{ m.text }}</p>{% endif %}
+            <div class="feed-foot">
+              {% if m.metrics %}<span class="num">{{ m.metrics }}</span>{% endif %}
+              <span>запит: {{ m.query }}</span>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if t.count > t["items"]|length %}<p class="hint">Показано {{ t["items"]|length }} з {{ t.count }}. Усі згадки — у файлі <a href="{{ url_for('csv_file', name='mentions') }}">mentions.csv</a>.</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if mentions.ig_tags %}
+  <div class="card" style="margin-top: 16px">
+    <h3>Instagram: усього публікацій за хештегами</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Хештег</th><th class="num">Публікацій</th><th class="num">Зміна з попереднього збору</th><th class="num">Дата</th></tr></thead>
+      <tbody>{% for t in mentions.ig_tags %}
+        <tr><td>{{ t.tag }}</td><td class="num">{{ t.count }}</td>
+          <td class="num">{% if t.delta is not none %}{{ '%+d'|format(t.delta) }}{% else %}—{% endif %}</td><td class="num">{{ t.date }}</td></tr>
       {% endfor %}</tbody>
     </table></div>
   </div>

@@ -6,7 +6,8 @@ Ukrainian Leadership Academy (ual.ua)** в Україні. Працює на в�
 **ngrok** (Python-бібліотека, окрема програма не потрібна).
 
 - **Статистика** (`/`): огляд за запитами, динаміка за 12 місяців і 7 днів, інтерес за областями,
-  пов'язані запити, Search Console, Instagram, Facebook, завантаження CSV.
+  пов'язані запити, **згадки** (новини, сайти, Telegram, Instagram, Facebook, TikTok), Search Console,
+  завантаження CSV.
 - **Керування** (`/admin`, за паролем): додавати й видаляти пошукові запити та хештеги Instagram,
   обирати якірне слово, позначати неоднозначні запити, запускати збір вручну й дивитися його журнал.
 - **Автозбір**: щодня о `SCHEDULE_TIME` (за замовчуванням 07:15 за Києвом), поки працює сервер.
@@ -20,6 +21,12 @@ Ukrainian Leadership Academy (ual.ua)** в Україні. Працює на в�
 | Google Search Console | запити, покази, кліки, CTR, позиції по ual.ua | сервісний акаунт (опційно) |
 | Instagram Graph API | нові публікації за 24 год за хештегами | `IG_USER_ID` + `META_ACCESS_TOKEN` (опційно) |
 | Facebook Graph API | підписники й метрики **власної** сторінки | `FB_PAGE_ID` + `FB_PAGE_TOKEN` (опційно) |
+| **Згадки:** Google Новини | статті за ключовими словами | — |
+| **Згадки:** вебпошук | сайти, блоги, форуми (Brave Search API) | `BRAVE_API_KEY` (опційно) |
+| **Згадки:** Telegram | публічні канали й групи за словами й хештегами | `TG_API_ID` + `TG_API_HASH` або `TG_CHANNELS` |
+| **Згадки:** Instagram | пости за хештегами й словами, кількість постів на хештег | `IG_SESSIONID` окремого акаунта |
+| **Згадки:** Facebook | пости за словами й хештегами | `FB_COOKIES` окремого акаунта |
+| **Згадки:** TikTok | відео за хештегами й словами | `TIKTOK_COOKIES` (бажано) |
 
 Джерело без ключів пропускається без помилки. Збій одного джерела не зупиняє інші.
 
@@ -72,6 +79,12 @@ collector/
   instagram.py   # Instagram Graph API (тільки офіційне API)
   facebook.py    # Facebook Graph API (тільки власна сторінка)
   meta.py        # спільний клієнт Graph API, токен не потрапляє в журнали
+  mentions/      # пошук згадок за ключовими словами й хештегами -> data/mentions.csv
+    web.py           # Google Новини (RSS) + Brave Search API
+    telegram.py      # Telethon (глобальний пошук) + t.me/s/<канал>
+    instagram_web.py # вебверсія Instagram з cookie сесії
+    facebook_web.py  # пошук Facebook у браузері (Playwright) з cookie
+    tiktok.py        # TikTok у браузері (Playwright)
 templates/       # Jinja2: base, dashboard, admin, login
 static/style.css
 scripts/start.sh # запуск сервера (+ caffeinate, щоб Mac не засинав)
@@ -116,6 +129,15 @@ Google обмежує кількість автоматичних запитів
 джерел при цьому зберігаються. З домашнього IP блокування трапляється значно рідше, ніж із серверів.
 Якщо збір отримав 429, повторіть його пізніше в Керуванні.
 
+## ⚠️ Пошук згадок через вебверсії соцмереж
+
+Instagram, Facebook і TikTok не мають відкритого API для пошуку чужих публікацій, тому збирачі
+працюють через вебверсії з cookie сесії. Це порушує правила цих платформ, і вони можуть обмежити
+або заблокувати акаунт. Тому **використовуйте окремі акаунти**, не акаунти академії. Капчу й
+перевірки акаунта збирач не обходить: джерело зупиняється, а причина видно в «Стані джерел».
+Сторінки соцмереж змінюються, тож збирачі час від часу доведеться підправляти.
+Деталі підключення: [SETUP.md, розділ 10](SETUP.md#10-пошук-згадок-новини-telegram-instagram-facebook-tiktok).
+
 ## ⚠️ ngrok і локальна мережа
 
 - **Комп'ютер має бути ввімкнений, а сервер запущений.** Інакше сайт недоступний. `start.sh` не дає
@@ -145,6 +167,10 @@ Google обмежує кількість автоматичних запитів
 
 - `trends_12m.csv`, `trends_7d.csv`: `date, keyword, value_raw, value, batch, factor, normalized, fetched_at`;
 - `regions.csv`, `related.csv`, `gsc.csv`, `instagram.csv`, `facebook.csv`;
+- `mentions.csv`: `platform, url, query, kind, author, title, text, published_at, likes, comments,
+  shares, views, first_seen, fetched_at` (дедуплікація за `platform + url`, `first_seen` не змінюється);
+- `ig_tags.csv`: кількість публікацій за хештегами Instagram по днях;
+- `telegram.session`: сесія Telegram (доступ до акаунта, не передавайте нікому);
 - `status.json`: стан кожного джерела;
 - `patterns.json`: пошукові запити й хештеги;
 - `.secret_key`: ключ підпису сесій.

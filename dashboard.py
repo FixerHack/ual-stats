@@ -273,6 +273,96 @@ def status_rows(status: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+# --- згадки -----------------------------------------------------------------
+
+# Фіксований порядок платформ = фіксовані кольори (не залежать від того, які є в даних)
+PLATFORMS: dict[str, str] = {
+    "news": "Новини", "web": "Вебсайти", "telegram": "Telegram",
+    "instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok",
+}
+PLATFORM_COLORS: dict[str, str] = {p: SERIES[i] for i, p in enumerate(PLATFORMS)}
+METRICS = (("likes", "вподобань"), ("comments", "коментарів"), ("shares", "поширень"), ("views", "переглядів"))
+
+
+def _fmt_int(value: float) -> str:
+    return f"{value:,.0f}".replace(",", " ")
+
+
+def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, per_tab: int = 60) -> dict[str, Any] | None:
+    """Картки по платформах, графік нових згадок за тижнями, стрічка останніх згадок."""
+    if df.empty:
+        return None
+    df = df.copy()
+    _num(df, [m for m, _ in METRICS])
+    published = pd.to_datetime(df["published_at"], errors="coerce", utc=True, format="mixed")
+    seen = pd.to_datetime(df["first_seen"], errors="coerce").dt.tz_localize(KYIV)
+    df["when"] = published.dt.tz_convert(KYIV).fillna(seen)
+    df["is_new"] = seen >= pd.Timestamp(datetime.now(KYIV).date(), tz=KYIV) - pd.Timedelta(days=7)
+    platforms = [p for p in PLATFORMS if p in set(df["platform"])]
+
+    cards = []
+    for p in platforms:
+        sub = df[df["platform"] == p]
+        cards.append({"key": p, "label": PLATFORMS[p], "color": PLATFORM_COLORS[p],
+                      "total": _fmt_int(len(sub)), "new": int(sub["is_new"].sum())})
+
+    # Нові згадки за тижнями (за датою публікації, інакше — коли знайдено), 26 тижнів
+    dated = df.dropna(subset=["when"])
+    chart = None
+    if not dated.empty:
+        dated = dated.assign(week=dated["when"].dt.tz_localize(None).dt.to_period("W-SUN").dt.start_time)
+        since = pd.Timestamp(datetime.now(KYIV).date()) - pd.Timedelta(weeks=26)
+        weekly = dated[dated["week"] >= since].groupby(["week", "platform"]).size().unstack(fill_value=0)
+        if not weekly.empty:
+            fig = go.Figure()
+            for p in platforms:
+                if p in weekly.columns:
+                    fig.add_bar(x=weekly.index, y=weekly[p], name=PLATFORMS[p],
+                                marker={"color": PLATFORM_COLORS[p], "line": {"color": "#fff", "width": 1}},
+                                hovertemplate="%{y} згадок<extra>" + PLATFORMS[p] + "</extra>")
+            fig.update_layout(barmode="stack", bargap=0.25, hovermode="x unified")
+            fig.update_xaxes(tickformat="%d.%m", hoverformat="тиждень з %d.%m.%Y")
+            chart = _html(_style(fig, height=300))
+
+    def item(r: pd.Series) -> dict[str, Any]:
+        metrics = [f"{_fmt_int(r[m])} {label}" for m, label in METRICS if pd.notna(r.get(m)) and r.get(m)]
+        title, text = str(r.get("title") or ""), str(r.get("text") or "")
+        return {
+            "platform": PLATFORMS.get(r["platform"], r["platform"]),
+            "color": PLATFORM_COLORS.get(r["platform"], OTHER),
+            "date": r["when"].strftime("%d.%m.%Y") if pd.notna(r["when"]) else "",
+            "author": r.get("author") or "",
+            "title": title,
+            "text": text if len(text) <= 280 else text[:279] + "…",
+            "url": r["url"],
+            "query": r.get("query") or "",
+            "metrics": " · ".join(metrics),
+            "new": bool(r["is_new"]),
+        }
+
+    ordered = df.sort_values("when", ascending=False, na_position="last")
+    tabs = [{"key": "all", "label": "Усі", "count": len(df),
+             "items": [item(r) for _, r in ordered.head(per_tab).iterrows()]}]
+    for p in platforms:
+        sub = ordered[ordered["platform"] == p]
+        tabs.append({"key": p, "label": PLATFORMS[p], "count": len(sub),
+                     "items": [item(r) for _, r in sub.head(per_tab).iterrows()]})
+
+    tags = []
+    if not ig_tags.empty:
+        _num(ig_tags, ["media_count"])
+        for tag, g in ig_tags.sort_values("date").groupby("hashtag"):
+            last = g.iloc[-1]
+            prev = g.iloc[-2]["media_count"] if len(g) > 1 else None
+            tags.append({"tag": tag, "count": _fmt_int(last["media_count"]),
+                         "delta": int(last["media_count"] - prev) if prev is not None else None,
+                         "date": last["date"]})
+        tags.sort(key=lambda t: -int(t["count"].replace(" ", "")))
+
+    return {"cards": cards, "chart": chart, "tabs": tabs, "ig_tags": tags, "total": _fmt_int(len(df)),
+            "new": int(df["is_new"].sum())}
+
+
 # --- контекст ----------------------------------------------------------------
 
 _cache: dict[str, Any] = {"key": None, "ctx": None}
@@ -352,6 +442,7 @@ def _build(settings: Settings) -> dict[str, Any]:
         "fb_cards": fb_cards,
         "chart_fb": single_series(pd.to_datetime(fb_followers["date"]), fb_followers["value"], "Підписники")
         if not fb_followers.empty and len(fb_followers) > 1 else None,
+        "mentions": mentions_block(data["mentions"], data["ig_tags"]),
         "status": status_rows(status),
         "csv_files": [
             {"name": n, "size": f"{max(1, storage.csv_path(n).stat().st_size // 1024)} KB"}

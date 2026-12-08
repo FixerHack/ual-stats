@@ -10,6 +10,9 @@ if [ ! -x .venv/bin/python ]; then
   python3 -m venv .venv
 fi
 .venv/bin/pip install -q -r requirements.txt
+# Chromium для пошуку згадок у Facebook і TikTok (завантажується один раз, ~100 МБ)
+.venv/bin/python -m playwright install chromium >/dev/null 2>&1 \
+  || echo "Увага: не вдалося встановити Chromium для Playwright; Facebook і TikTok буде пропущено" >&2
 
 ARGS=(serve)
 [ "${1:-}" = "--local" ] && ARGS+=(--no-ngrok)

@@ -15,13 +15,25 @@ OPTIONAL_SOURCES: dict[str, str] = {
     "gsc": "collector.gsc",
     "instagram": "collector.instagram",
     "facebook": "collector.facebook",
+    # Пошук згадок за ключовими словами й хештегами -> data/mentions.csv
+    "news": "collector.mentions.web",
+    "telegram": "collector.mentions.telegram",
+    "ig_search": "collector.mentions.instagram_web",
+    "fb_search": "collector.mentions.facebook_web",
+    "tiktok": "collector.mentions.tiktok",
 }
+MENTION_SOURCES: list[str] = ["news", "telegram", "ig_search", "fb_search", "tiktok"]
 ALL_SOURCES: list[str] = ["trends", *OPTIONAL_SOURCES]
 SOURCE_TITLES: dict[str, str] = {
     "trends": "Google Trends",
     "gsc": "Google Search Console",
-    "instagram": "Instagram",
-    "facebook": "Facebook",
+    "instagram": "Instagram API (кількість постів)",
+    "facebook": "Facebook: власна сторінка",
+    "news": "Google Новини і вебпошук",
+    "telegram": "Telegram",
+    "ig_search": "Instagram: пошук постів",
+    "fb_search": "Facebook: пошук постів",
+    "tiktok": "TikTok",
 }
 
 
@@ -66,8 +78,9 @@ def run_optional(name: str, settings: Settings, status: dict[str, Any]) -> bool:
             log.info("%s: не налаштовано, пропускаю", name)
             record(status, name, "skipped")
             return False
-        df = module.collect(settings)
-        rows = storage.save(name, df)
+        result = module.collect(settings)
+        frames = result if isinstance(result, dict) else {getattr(module, "DATASET", name): result}
+        rows = sum(storage.save(dataset, df) for dataset, df in frames.items())
     except Exception as exc:  # noqa: BLE001
         log.exception("%s: збій", name)
         record(status, name, "error", message=str(exc))

@@ -24,7 +24,11 @@ KEYS: dict[str, list[str]] = {
     "gsc": ["date", "query"],
     "instagram": ["date", "hashtag"],
     "facebook": ["date", "metric"],
+    "mentions": ["platform", "url"],
+    "ig_tags": ["date", "hashtag"],
 }
+# Колонки, у яких зберігається перше значення (коли згадку знайшли вперше)
+PRESERVE_FIRST: dict[str, list[str]] = {"mentions": ["first_seen"]}
 STATUS_FILE = DATA_DIR / "status.json"
 
 
@@ -56,6 +60,9 @@ def save(name: str, df: pd.DataFrame) -> int:
         new[k] = new[k].astype(str)
     old = load(name)
     merged = pd.concat([old, new], ignore_index=True) if not old.empty else new
+    for col in PRESERVE_FIRST.get(name, []):
+        if col in merged.columns:
+            merged[col] = merged.groupby(keys, sort=False)[col].transform("first")
     merged = merged.drop_duplicates(subset=keys, keep="last").sort_values(keys, kind="stable")
     tmp = csv_path(name).with_suffix(".tmp")
     merged.to_csv(tmp, index=False)

@@ -51,8 +51,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     s.add_argument("--no-scheduler", action="store_true", help="без щоденного автозбору")
     s.add_argument("--no-ngrok", action="store_true", help="без публічного тунелю ngrok")
 
+    sub.add_parser("telegram-login", parents=[common], help="одноразовий вхід у Telegram для пошуку згадок")
+
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not any(a in ("collect", "serve", "-h", "--help") for a in argv):
+    if not any(a in ("collect", "serve", "telegram-login", "-h", "--help") for a in argv):
         argv.insert(0, "collect")  # сумісність: `python main.py --only trends` = collect
     return p.parse_args(argv)
 
@@ -62,6 +64,12 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv(ROOT / ".env")
     args = parse_args(argv)
     setup_logging(args.log_level)
+
+    if args.command == "telegram-login":
+        from collector.mentions import telegram
+
+        telegram.login()
+        return 0
 
     if args.command == "serve":
         from server import serve
