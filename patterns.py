@@ -16,6 +16,7 @@ from pathlib import Path
 
 from config import (
     DATA_DIR,
+    DEFAULT_ACCOUNTS,
     DEFAULT_ANCHOR,
     DEFAULT_HASHTAGS,
     DEFAULT_KEYWORDS,
@@ -31,6 +32,12 @@ MAX_KEYWORDS = 25
 MAX_HASHTAGS = 30  # ліміт Instagram: 30 унікальних хештегів за 7 днів
 MAX_TERM_LEN = 100
 HASHTAG_RE = re.compile(r"^\w{1,60}$", re.UNICODE)
+MAX_ACCOUNTS = 30
+MAX_STOP_WORDS = 100
+# Збіги абревіатури УАЛ з іншими організаціями (згадки з цими словами не показуються)
+DEFAULT_STOP_WORDS: list[str] = ["аграрн", "United Airlines", "United Launch Alliance"]
+ACCOUNT_PLATFORMS: dict[str, str] = {"instagram": "Instagram", "facebook": "Facebook", "telegram": "Telegram"}
+HANDLE_RE = re.compile(r"^[A-Za-z0-9._-]{2,80}$")
 
 _lock = threading.RLock()
 
@@ -48,12 +55,32 @@ class Keyword:
 
 
 @dataclass
+class Account:
+    """Власний акаунт УАЛ (підписники й активність)."""
+
+    platform: str
+    handle: str
+    label: str = ""
+
+    @property
+    def url(self) -> str:
+        """Посилання на акаунт."""
+        return {
+            "instagram": f"https://www.instagram.com/{self.handle}/",
+            "facebook": f"https://www.facebook.com/{self.handle}",
+            "telegram": f"https://t.me/{self.handle}",
+        }.get(self.platform, "")
+
+
+@dataclass
 class Patterns:
     """Повний набір патернів."""
 
     keywords: list[Keyword] = field(default_factory=list)
     anchor: str = DEFAULT_ANCHOR
     hashtags: list[str] = field(default_factory=list)
+    accounts: list[Account] = field(default_factory=list)
+    stop_words: list[str] = field(default_factory=list)
     updated_at: str | None = None
 
     @property
@@ -82,7 +109,13 @@ def _defaults() -> Patterns:
         keywords=[Keyword(t, t in noisy) for t in terms],
         anchor=anchor,
         hashtags=[h.lstrip("#").lower() for h in env_list("IG_HASHTAGS", DEFAULT_HASHTAGS)],
+        accounts=_default_accounts(),
+        stop_words=list(DEFAULT_STOP_WORDS),
     )
+
+
+def _default_accounts() -> list[Account]:
+    return [Account(p, h, label) for p, h, label in DEFAULT_ACCOUNTS]
 
 
 def load() -> Patterns:
@@ -96,6 +129,9 @@ def load() -> Patterns:
                 keywords=[Keyword(str(k["term"]), bool(k.get("noisy"))) for k in raw.get("keywords", [])],
                 anchor=str(raw.get("anchor") or DEFAULT_ANCHOR),
                 hashtags=[str(h) for h in raw.get("hashtags", [])],
+                accounts=[Account(str(a["platform"]), str(a["handle"]), str(a.get("label", "")))
+                          for a in raw["accounts"]] if "accounts" in raw else _default_accounts(),
+                stop_words=[str(w) for w in raw["stop_words"]] if "stop_words" in raw else list(DEFAULT_STOP_WORDS),
                 updated_at=raw.get("updated_at"),
             )
         except (json.JSONDecodeError, KeyError, TypeError):
@@ -215,5 +251,74 @@ def remove_hashtag(tag: str) -> Patterns:
         if tag not in p.hashtags:
             raise PatternError(f"Хештегу #{tag} немає у списку.")
         p.hashtags.remove(tag)
+
+    return _mutate(apply)
+
+
+def normalize_handle(platform: str, handle: str) -> str:
+    """@name, посилання instagram.com/name, facebook.com/name або t.me/name -> name."""
+    if platform not in ACCOUNT_PLATFORMS:
+        raise PatternError("Оберіть платформу: Instagram, Facebook або Telegram.")
+    h = (handle or "").strip()
+    h = re.sub(r"^https?://", "", h)
+    h = re.sub(r"^(www\.|m\.)?(instagram\.com|facebook\.com|fb\.com|t\.me)/", "", h)
+    h = h.split("?")[0].strip("/").lstrip("@")
+    if h.startswith("s/"):
+        h = h[2:]
+    if not HANDLE_RE.match(h):
+        raise PatternError("Вкажіть ім'я акаунта (наприклад, ual.lviv) або посилання на нього.")
+    return h
+
+
+def add_account(platform: str, handle: str, label: str = "") -> Patterns:
+    """Додає власний акаунт для стеження."""
+    handle = normalize_handle(platform, handle)
+    label = " ".join((label or "").split())[:40]
+
+    def apply(p: Patterns) -> None:
+        if any(a.platform == platform and a.handle.lower() == handle.lower() for a in p.accounts):
+            raise PatternError(f"Акаунт {handle} ({ACCOUNT_PLATFORMS[platform]}) уже є у списку.")
+        if len(p.accounts) >= MAX_ACCOUNTS:
+            raise PatternError(f"Не більше {MAX_ACCOUNTS} акаунтів.")
+        p.accounts.append(Account(platform, handle, label))
+
+    return _mutate(apply)
+
+
+def remove_account(platform: str, handle: str) -> Patterns:
+    """Прибирає акаунт зі стеження (історія в CSV лишається)."""
+
+    def apply(p: Patterns) -> None:
+        acc = next((a for a in p.accounts if a.platform == platform and a.handle == handle), None)
+        if not acc:
+            raise PatternError("Такого акаунта немає у списку.")
+        p.accounts.remove(acc)
+
+    return _mutate(apply)
+
+
+def add_stop_word(word: str) -> Patterns:
+    """Додає стоп-слово: згадки, що його містять, не показуються."""
+    word = " ".join((word or "").split())
+    if len(word) < 3 or len(word) > 60:
+        raise PatternError("Стоп-слово має бути від 3 до 60 символів.")
+
+    def apply(p: Patterns) -> None:
+        if any(w.casefold() == word.casefold() for w in p.stop_words):
+            raise PatternError(f"Стоп-слово «{word}» уже є.")
+        if len(p.stop_words) >= MAX_STOP_WORDS:
+            raise PatternError(f"Не більше {MAX_STOP_WORDS} стоп-слів.")
+        p.stop_words.append(word)
+
+    return _mutate(apply)
+
+
+def remove_stop_word(word: str) -> Patterns:
+    """Прибирає стоп-слово."""
+
+    def apply(p: Patterns) -> None:
+        if word not in p.stop_words:
+            raise PatternError(f"Стоп-слова «{word}» немає.")
+        p.stop_words.remove(word)
 
     return _mutate(apply)

@@ -11,6 +11,8 @@ import pandas as pd
 import plotly.graph_objects as go
 from markupsafe import Markup
 
+import mention_filters
+import patterns
 import storage
 from config import BRAND_NAME_EN, BRAND_NAME_UK, DATA_DIR, KYIV, Settings, load_settings
 from pipeline import ALL_SOURCES, SOURCE_TITLES
@@ -281,6 +283,8 @@ PLATFORMS: dict[str, str] = {
     "instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok",
 }
 PLATFORM_COLORS: dict[str, str] = {p: SERIES[i] for i, p in enumerate(PLATFORMS)}
+WINDOWS = (("d1", 1), ("d7", 7), ("d30", 30), ("d182", 182))
+WINDOW_TITLES = {"d1": "за день", "d7": "за тиждень", "d30": "за місяць", "d182": "за пів року"}
 METRICS = (("likes", "вподобань"), ("comments", "коментарів"), ("shares", "поширень"), ("views", "переглядів"))
 
 
@@ -315,6 +319,18 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
     df["is_new"] = seen >= pd.Timestamp(datetime.now(KYIV).date(), tz=KYIV) - pd.Timedelta(days=7)
     platforms = [p for p in PLATFORMS if p in set(df["platform"])]
 
+    # Зведення: усього зараз і нові за день / тиждень / місяць / пів року (за датою публікації)
+    now = pd.Timestamp(datetime.now(KYIV))
+
+    def counts(sub: pd.DataFrame) -> dict[str, Any]:
+        row = {"total": _fmt_int(len(sub))}
+        for key, days in WINDOWS:
+            row[key] = int((sub["when"] >= now - pd.Timedelta(days=days)).sum())
+        return row
+
+    summary = [{"label": PLATFORMS[p], "color": PLATFORM_COLORS[p], **counts(df[df["platform"] == p])}
+               for p in platforms]
+    summary_total = {"label": "Усього", **counts(df)}
     cards = []
     for p in platforms:
         sub = df[df["platform"] == p]
@@ -354,6 +370,7 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
             "title": title,
             "text": text if len(text) <= 280 else text[:279] + "…",
             "url": r["url"],
+            "key": r["platform"],
             "query": txt("query"),
             "metrics": " · ".join(metrics),
             "new": bool(r["is_new"]),
@@ -378,8 +395,65 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
                          "date": last["date"]})
         tags.sort(key=lambda t: -int(t["count"].replace(" ", "")))
 
-    return {"cards": cards, "chart": chart, "tabs": tabs, "ig_tags": tags, "total": _fmt_int(len(df)),
+    return {"summary": summary, "summary_total": summary_total, "cards": cards, "chart": chart, "tabs": tabs, "ig_tags": tags, "total": _fmt_int(len(df)),
             "new": int(df["is_new"].sum())}
+
+
+# --- акаунти УАЛ ----------------------------------------------------------------
+
+ACCOUNT_PLATFORMS = {"instagram": "Instagram", "facebook": "Facebook", "telegram": "Telegram"}
+
+
+def _capped(value: Any, seen: Any) -> str | None:
+    if value is None or pd.isna(value):
+        return None
+    value = int(value)
+    return f"{value}+" if seen and pd.notna(seen) and value >= int(seen) > 0 else str(value)
+
+
+def accounts_block(df: pd.DataFrame, accounts: list[Any]) -> dict[str, Any] | None:
+    """Підписники зараз і приріст за день/тиждень/місяць/пів року (з різниці знімків) + активність."""
+    if df.empty or not accounts:
+        return None
+    df = df.copy()
+    _num(df, ["followers", "posts_total", "posts_7d", "posts_30d", "recent_posts", "recent_likes",
+              "recent_comments", "recent_views"])
+    df["date"] = pd.to_datetime(df["date"])
+    rows = []
+    first_date = df["date"].min()
+    for acc in accounts:
+        hist = df[(df["platform"] == acc.platform) & (df["handle"] == acc.handle)].dropna(subset=["followers"])
+        hist = hist.sort_values("date")
+        if hist.empty:
+            rows.append({"label": acc.label, "platform": ACCOUNT_PLATFORMS.get(acc.platform, acc.platform),
+                         "handle": acc.handle, "url": acc.url, "missing": True})
+            continue
+        last = hist.iloc[-1]
+        growth: dict[str, int | None] = {}
+        for key, days in WINDOWS:
+            older = hist[hist["date"] <= last["date"] - pd.Timedelta(days=days)]
+            growth[key] = int(last["followers"] - older.iloc[-1]["followers"]) if not older.empty else None
+        n = last.get("recent_posts")
+        likes, comments = last.get("recent_likes"), last.get("recent_comments")
+        avg_likes = likes / n if n and pd.notna(likes) else None
+        avg_comments = comments / n if n and pd.notna(comments) else None
+        er = ((avg_likes or 0) + (avg_comments or 0)) / last["followers"] * 100 \
+            if last["followers"] and avg_likes is not None else None
+        rows.append({
+            "label": acc.label, "platform": ACCOUNT_PLATFORMS.get(acc.platform, acc.platform),
+            "handle": acc.handle, "url": acc.url, "missing": False,
+            "followers": _fmt_int(last["followers"]), "growth": growth,
+            # видно лише n останніх постів: якщо всі вони у вікні, справжнє число може бути більшим
+            "posts_7d": _capped(last.get("posts_7d"), n),
+            "posts_30d": _capped(last.get("posts_30d"), n),
+            "avg_likes": _fmt_int(avg_likes) if avg_likes is not None else None,
+            "avg_comments": _fmt_int(avg_comments) if avg_comments is not None else None,
+            "er": f"{er:.1f}".replace(".", ",") if er is not None else None,
+            "rounded": acc.platform == "facebook",
+            "date": last["date"].strftime("%d.%m.%Y"),
+            "spark": sparkline(hist["followers"].tolist()[-60:], SEQ) if len(hist) > 1 else None,
+        })
+    return {"rows": rows, "since": first_date.strftime("%d.%m.%Y"), "windows": WINDOW_TITLES}
 
 
 # --- контекст ----------------------------------------------------------------
@@ -389,7 +463,9 @@ _cache_lock = threading.Lock()
 
 
 def _cache_key() -> tuple:
-    files = sorted(DATA_DIR.glob("*.csv")) + [DATA_DIR / "status.json", DATA_DIR / "patterns.json"]
+    files = sorted(DATA_DIR.glob("*.csv")) + [
+        DATA_DIR / "status.json", DATA_DIR / "patterns.json", DATA_DIR / "mention_flags.json",
+    ]
     return tuple((f.name, f.stat().st_mtime_ns) for f in files if f.exists())
 
 
@@ -461,7 +537,9 @@ def _build(settings: Settings) -> dict[str, Any]:
         "fb_cards": fb_cards,
         "chart_fb": single_series(pd.to_datetime(fb_followers["date"]), fb_followers["value"], "Підписники")
         if not fb_followers.empty and len(fb_followers) > 1 else None,
-        "mentions": mentions_block(data["mentions"], data["ig_tags"], settings.noisy_keywords),
+        "accounts": accounts_block(data["accounts"], patterns.load().accounts),
+        "mentions": mentions_block(mention_filters.apply(data["mentions"], patterns.load().stop_words),
+                                   data["ig_tags"], settings.noisy_keywords),
         "status": status_rows(status),
         "csv_files": [
             {"name": n, "size": f"{max(1, storage.csv_path(n).stat().st_size // 1024)} KB"}

@@ -17,7 +17,9 @@
   <div class="container"><ul>
     <li><a href="#links">Адреси</a></li>
     <li><a href="#keywords">Пошукові запити</a></li>
-    <li><a href="#hashtags">Хештеги Instagram</a></li>
+    <li><a href="#hashtags">Хештеги</a></li>
+    <li><a href="#accounts">Акаунти УАЛ</a></li>
+    <li><a href="#filters">Фільтр згадок</a></li>
     <li><a href="#collect">Збір даних</a></li>
   </ul></div>
 </nav>
@@ -115,8 +117,8 @@
 <section class="section" id="hashtags">
   <div class="section-head">
     <div>
-      <h2>Хештеги Instagram</h2>
-      <p>Без символу # і без пробілів. Instagram дозволяє перевіряти не більше {{ max_hashtags }} різних хештегів за 7 днів, тому не змінюйте список занадто часто.</p>
+      <h2>Хештеги</h2>
+      <p>Без символу # і без пробілів. За ними шукаються згадки в Instagram, Facebook, Telegram і TikTok.</p>
     </div>
   </div>
   <div class="card">
@@ -139,7 +141,98 @@
       <input type="text" id="tag" name="tag" maxlength="61" placeholder="наприклад, академіялідерства" required autocomplete="off">
       <button class="btn" type="submit">Додати хештег</button>
     </form>
-    <p class="card-foot">Хештеги збираються, лише якщо в .env задано IG_USER_ID і META_ACCESS_TOKEN (див. SETUP.md).</p>
+  </div>
+</section>
+
+<section class="section" id="accounts">
+  <div class="section-head">
+    <div>
+      <h2>Акаунти УАЛ</h2>
+      <p>Власні сторінки академії: щодня фіксуються підписники й активність (публікації, вподобання, коментарі), щоб бачити приріст за день, тиждень, місяць і пів року.</p>
+    </div>
+  </div>
+  <div class="card">
+    {% if p.accounts %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Назва</th><th>Платформа</th><th>Акаунт</th><th></th></tr></thead>
+      <tbody>
+      {% for a in p.accounts %}
+        <tr>
+          <td>{{ a.label or '—' }}</td>
+          <td>{{ account_platforms.get(a.platform, a.platform) }}</td>
+          <td><a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">{{ a.handle }}</a></td>
+          <td class="num">
+            <form method="post" action="{{ url_for('account_remove') }}" style="margin:0">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#accounts">
+              <input type="hidden" name="platform" value="{{ a.platform }}"><input type="hidden" name="handle" value="{{ a.handle }}">
+              <button class="btn secondary small" type="submit">Прибрати</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="hint">Акаунтів ще немає.</p>{% endif %}
+    <form method="post" action="{{ url_for('account_add') }}" class="form-row" style="margin-top: 16px">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#accounts">
+      <label class="visually-hidden" for="acc-platform">Платформа</label>
+      <select id="acc-platform" name="platform">
+        {% for key, title in account_platforms.items() %}<option value="{{ key }}">{{ title }}</option>{% endfor %}
+      </select>
+      <label class="visually-hidden" for="acc-handle">Акаунт або посилання</label>
+      <input type="text" id="acc-handle" name="handle" maxlength="200" placeholder="ual.lviv або посилання" required autocomplete="off">
+      <label class="visually-hidden" for="acc-label">Назва</label>
+      <input type="text" id="acc-label" name="label" maxlength="40" placeholder="Назва, напр. Львів" autocomplete="off">
+      <button class="btn" type="submit">Додати акаунт</button>
+    </form>
+    <p class="card-foot">Instagram і Facebook читаються через cookie з .env (IG_SESSIONID, FB_COOKIES), Telegram — через вхід telegram-login.</p>
+  </div>
+</section>
+
+<section class="section" id="filters">
+  <div class="section-head">
+    <div>
+      <h2>Фільтр згадок</h2>
+      <p>Абревіатура УАЛ збігається з іншими організаціями (аграрний ліцей, United Airlines). Згадки зі стоп-словами й позначені кнопкою «Не про УАЛ» не показуються на сайті, але лишаються в mentions.csv.</p>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Стоп-слова</h3>
+    <p class="hint">Шукаються в заголовку, тексті й авторі, без урахування регістру; можна частину слова («аграрн» = аграрний, аграрного…).</p>
+    <div class="chips">
+      {% for w in p.stop_words %}
+      <span class="chip-del">{{ w }}
+        <form method="post" action="{{ url_for('stopword_remove') }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#filters">
+          <input type="hidden" name="word" value="{{ w }}">
+          <button type="submit" aria-label="Прибрати «{{ w }}»" title="Прибрати">×</button>
+        </form>
+      </span>
+      {% else %}<p class="hint">Стоп-слів немає.</p>{% endfor %}
+    </div>
+    <form method="post" action="{{ url_for('stopword_add') }}" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="#filters">
+      <label class="visually-hidden" for="stopword">Стоп-слово</label>
+      <input type="text" id="stopword" name="word" maxlength="60" placeholder="наприклад, аграрн" required autocomplete="off">
+      <button class="btn" type="submit">Додати стоп-слово</button>
+    </form>
+  </div>
+  <div class="card" style="margin-top: 16px">
+    <h3>Позначені «Не про УАЛ» <span class="num muted-count">{{ flags|length }}</span></h3>
+    {% if flags %}
+    <ul class="feed">
+      {% for f in flags %}
+      <li class="feed-item">
+        <div class="feed-meta"><span class="feed-platform">{{ f.platform }}</span>{% if f.author %}<span class="feed-author">{{ f.author }}</span>{% endif %}<span>запит: {{ f.query }}</span></div>
+        <a class="feed-link" href="{{ f.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ f.text or f.url }}</a>
+        <form method="post" action="{{ url_for('mention_unflag') }}" class="flag-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="url" value="{{ f.url }}">
+          <button type="submit" class="flag-btn">Повернути</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="hint">Поки нічого. На сторінці статистики (після входу) біля кожної згадки є кнопка «Не про УАЛ».</p>{% endif %}
   </div>
 </section>
 

@@ -41,6 +41,7 @@
     <li><a href="#trend">Динаміка</a></li>
     <li><a href="#regions">Регіони</a></li>
     <li><a href="#related">Пов'язані запити</a></li>
+    {% if accounts %}<li><a href="#accounts">Акаунти УАЛ</a></li>{% endif %}
     {% if mentions %}<li><a href="#mentions">Згадки</a></li>{% endif %}
     {% if gsc %}<li><a href="#gsc">Пошук Google</a></li>{% endif %}
     {% if chart_ig or fb_cards %}<li><a href="#social">Соцмережі</a></li>{% endif %}
@@ -238,24 +239,80 @@
 </section>
 {% endif %}
 
+{% if accounts %}
+<section class="section" id="accounts">
+  <div class="section-head">
+    <div>
+      <h2>Акаунти УАЛ</h2>
+      <p>Підписники власних сторінок академії і приріст за день, тиждень, місяць і пів року. Знімок робиться під час кожного щоденного збору; історія накопичується з <b class="num">{{ accounts.since }}</b>, тому приріст за довші періоди з'явиться згодом.</p>
+    </div>
+  </div>
+  <div class="card">
+    <div class="table-wrap"><table class="summary-table">
+      <thead><tr>
+        <th>Акаунт</th><th class="num">Підписники</th>
+        <th class="num">+ день</th><th class="num">+ тиждень</th><th class="num">+ місяць</th><th class="num">+ пів року</th>
+        <th class="num" title="Публікацій за 7 / 30 днів">Пости 7 / 30 дн.</th>
+        <th class="num" title="Середньо на один з останніх постів">Вподобань на пост</th>
+        <th class="num" title="Середньо на один з останніх постів">Коментарів на пост</th>
+        <th class="num" title="(вподобання + коментарі) на пост / підписники">Залученість</th>
+      </tr></thead>
+      <tbody>
+      {% for r in accounts.rows %}
+        <tr>
+          <td><b>{{ r.label or r.handle }}</b> <span class="muted-count">{{ r.platform }}</span><br>
+            <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer" class="small-link">{{ r.handle }}</a></td>
+          {% if r.missing %}
+          <td class="num muted-count" colspan="9">ще немає даних</td>
+          {% else %}
+          <td class="num"><b>{{ r.followers }}</b>{% if r.rounded %}<span class="muted-count" title="Facebook показує число заокругленим"> ≈</span>{% endif %}</td>
+          {% for k in ['d1', 'd7', 'd30', 'd182'] %}
+          <td class="num">{% set g = r.growth[k] %}{% if g is none %}<span class="muted-count">—</span>{% elif g > 0 %}<span class="delta up">+{{ g }}</span>{% elif g < 0 %}<span class="delta down">{{ g }}</span>{% else %}<span class="muted-count">0</span>{% endif %}</td>
+          {% endfor %}
+          <td class="num">{{ r.posts_7d if r.posts_7d is not none else '—' }} / {{ r.posts_30d if r.posts_30d is not none else '—' }}</td>
+          <td class="num">{{ r.avg_likes or '—' }}</td>
+          <td class="num">{{ r.avg_comments or '—' }}</td>
+          <td class="num">{% if r.er %}{{ r.er }}%{% else %}—{% endif %}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="card-foot">Вподобання й коментарі — середнє на один з останніх 12 постів. Facebook показує підписників заокругленими (напр. 5,6 тис.), тому їхній щоденний приріст видно лише коли змінюється заокруглене число.</p>
+  </div>
+</section>
+{% endif %}
+
 {% if mentions %}
 <section class="section" id="mentions">
   <div class="section-head">
     <div>
       <h2>Згадки</h2>
       <p>Публікації, знайдені за ключовими словами й хештегами: новини, сайти, Telegram, Instagram, Facebook, TikTok.
-        Усього <b class="num">{{ mentions.total }}</b>, нових за 7 днів <b class="num">{{ mentions.new }}</b>.</p>
+        Усього <b class="num">{{ mentions.total }}</b>, опубліковано за останній тиждень <b class="num">{{ mentions.summary_total.d7 }}</b>.</p>
     </div>
   </div>
 
-  <div class="kpis">
-    {% for c in mentions.cards %}
-    <article class="kpi">
-      <div class="kpi-label"><span class="swatch" style="background: {{ c.color }}" aria-hidden="true"></span><span>{{ c.label }}</span></div>
-      <div class="kpi-value num">{{ c.total }}</div>
-      <span class="delta {{ 'up' if c.new else 'flat' }}"><span class="num">+{{ c.new }}</span> <small>нових за 7 днів</small></span>
-    </article>
-    {% endfor %}
+  <div class="card">
+    <h3>Скільки згадок</h3>
+    <p class="hint">Зараз — усі знайдені; нові — за датою публікації (якщо платформа її не віддає — коли знайдено).</p>
+    <div class="table-wrap"><table class="summary-table">
+      <thead><tr><th>Платформа</th><th class="num">Зараз</th><th class="num">+ за день</th><th class="num">+ за тиждень</th><th class="num">+ за місяць</th><th class="num">+ за пів року</th></tr></thead>
+      <tbody>
+        {% for r in mentions.summary %}
+        <tr><td><span class="swatch" style="background: {{ r.color }}; display: inline-block; margin-right: 8px" aria-hidden="true"></span>{{ r.label }}</td>
+          <td class="num"><b>{{ r.total }}</b></td>
+          {% for k in ['d1', 'd7', 'd30', 'd182'] %}<td class="num">{% if r[k] %}<span class="delta up">+{{ r[k] }}</span>{% else %}<span class="muted-count">0</span>{% endif %}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        {% set t = mentions.summary_total %}
+        <tr><th>{{ t.label }}</th><td class="num"><b>{{ t.total }}</b></td>
+          {% for k in ['d1', 'd7', 'd30', 'd182'] %}<td class="num"><b>+{{ t[k] }}</b></td>{% endfor %}
+        </tr>
+      </tfoot>
+    </table></div>
   </div>
 
   {% if mentions.chart %}
@@ -290,6 +347,15 @@
             <div class="feed-foot">
               {% if m.metrics %}<span class="num">{{ m.metrics }}</span>{% endif %}
               <span>запит: {{ m.query }}</span>
+              {% if is_admin %}
+              <form method="post" action="{{ url_for('mention_flag') }}" class="flag-form">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="url" value="{{ m.url }}"><input type="hidden" name="platform" value="{{ m.key }}">
+                <input type="hidden" name="author" value="{{ m.author }}"><input type="hidden" name="query" value="{{ m.query }}">
+                <input type="hidden" name="text" value="{{ (m.title ~ ' ' ~ m.text)|trim }}">
+                <button type="submit" class="flag-btn" title="Приховати й запам'ятати для налаштування фільтрів">Не про УАЛ</button>
+              </form>
+              {% endif %}
             </div>
           </li>
           {% endfor %}

@@ -44,6 +44,18 @@ DEFAULT_HASHTAGS: list[str] = [
 ]
 
 
+# Власні акаунти УАЛ для стеження за підписниками й активністю: (платформа, акаунт, назва)
+DEFAULT_ACCOUNTS: list[tuple[str, str, str]] = [
+    ("instagram", "ual.ua", "Основний"),
+    ("instagram", "ual.kyiv", "Київ"),
+    ("instagram", "ual.lviv", "Львів"),
+    ("instagram", "ual.uzhhorod", "Ужгород"),
+    ("instagram", "ual.boarding.school", "Бординг"),
+    ("facebook", "ualeadershipacademy", "Основний"),
+    ("facebook", "ulalviv", "Львів"),
+]
+
+
 def now_kyiv() -> datetime:
     """Поточний час у Europe/Kyiv."""
     return datetime.now(KYIV)

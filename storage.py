@@ -26,6 +26,7 @@ KEYS: dict[str, list[str]] = {
     "facebook": ["date", "metric"],
     "mentions": ["platform", "url"],
     "ig_tags": ["date", "hashtag"],
+    "accounts": ["date", "platform", "handle"],
 }
 # Колонки, у яких зберігається перше значення (коли згадку знайшли вперше)
 PRESERVE_FIRST: dict[str, list[str]] = {"mentions": ["first_seen"]}

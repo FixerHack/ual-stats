@@ -25,6 +25,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import dashboard
 import jobs
+import mention_filters
 import patterns
 import storage
 import tunnel
@@ -215,6 +216,9 @@ def create_app() -> Flask:
             schedule_time=os.getenv("SCHEDULE_TIME", "07:15"),
             max_keywords=patterns.MAX_KEYWORDS,
             max_hashtags=patterns.MAX_HASHTAGS,
+            account_platforms=patterns.ACCOUNT_PLATFORMS,
+            flags=sorted(({"url": u, **v} for u, v in mention_filters.load_flags().items()),
+                         key=lambda x: x.get("flagged_at", ""), reverse=True),
             status=dashboard.status_rows(storage.load_status()),
             links=site_links(app.config.get("BIND_HOST", "127.0.0.1"), app.config.get("BIND_PORT", 0)),
         )
@@ -264,6 +268,50 @@ def create_app() -> Flask:
     def hashtag_remove():  # type: ignore[no-untyped-def]
         tag = request.form.get("tag", "")
         return _apply(lambda: patterns.remove_hashtag(tag), f"Хештег #{tag} видалено.")
+
+    @app.post("/admin/mentions/flag")
+    @admin_required
+    def mention_flag():  # type: ignore[no-untyped-def]
+        f = request.form
+        try:
+            mention_filters.flag(f.get("url", ""), {k: f.get(k, "") for k in ("platform", "author", "query", "text")})
+            flash("Позначено «Не про УАЛ»: згадку приховано. Список позначених — у Керуванні.", "ok")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("index") + "#mentions")
+
+    @app.post("/admin/mentions/unflag")
+    @admin_required
+    def mention_unflag():  # type: ignore[no-untyped-def]
+        mention_filters.unflag(request.form.get("url", ""))
+        flash("Згадку повернуто на сайт.", "ok")
+        return redirect(url_for("admin") + "#filters")
+
+    @app.post("/admin/stopwords/add")
+    @admin_required
+    def stopword_add():  # type: ignore[no-untyped-def]
+        word = request.form.get("word", "")
+        return _apply(lambda: patterns.add_stop_word(word), f"Стоп-слово «{' '.join(word.split())}» додано.")
+
+    @app.post("/admin/stopwords/remove")
+    @admin_required
+    def stopword_remove():  # type: ignore[no-untyped-def]
+        word = request.form.get("word", "")
+        return _apply(lambda: patterns.remove_stop_word(word), f"Стоп-слово «{word}» прибрано.")
+
+    @app.post("/admin/accounts/add")
+    @admin_required
+    def account_add():  # type: ignore[no-untyped-def]
+        f = request.form
+        return _apply(lambda: patterns.add_account(f.get("platform", ""), f.get("handle", ""), f.get("label", "")),
+                      "Акаунт додано. Дані з'являться після наступного збору.")
+
+    @app.post("/admin/accounts/remove")
+    @admin_required
+    def account_remove():  # type: ignore[no-untyped-def]
+        f = request.form
+        return _apply(lambda: patterns.remove_account(f.get("platform", ""), f.get("handle", "")),
+                      f"Акаунт {f.get('handle', '')} прибрано зі стеження.")
 
     @app.post("/admin/collect")
     @admin_required

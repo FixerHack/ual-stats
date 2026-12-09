@@ -8,6 +8,8 @@ Ukrainian Leadership Academy (ual.ua)** в Україні. Працює на в�
 - **Статистика** (`/`): огляд за запитами, динаміка за 12 місяців і 7 днів, інтерес за областями,
   пов'язані запити, **згадки** (новини, сайти, Telegram, Instagram, Facebook, TikTok), Search Console,
   завантаження CSV.
+- **Зведення приросту:** скільки згадок зараз і скільки нових за день, тиждень, місяць, пів року;
+  підписники й активність акаунтів УАЛ (основний, Київ, Львів, Ужгород, Бординг) з приростом.
 - **Керування** (`/admin`, за паролем): додавати й видаляти пошукові запити та хештеги Instagram,
   обирати якірне слово, позначати неоднозначні запити, запускати збір вручну й дивитися його журнал.
 - **Автозбір**: щодня о `SCHEDULE_TIME` (за замовчуванням 07:15 за Києвом), поки працює сервер.
@@ -70,7 +72,8 @@ server.py        # Flask: сторінка статистики, CSV, /admin (п
 dashboard.py     # дані й графіки (Plotly), кеш до зміни файлів
 jobs.py          # фоновий збір + щоденний розклад
 pipeline.py      # запуск усіх джерел, статус у data/status.json
-patterns.py      # пошукові запити, якір, хештеги → data/patterns.json
+patterns.py      # запити, якір, хештеги, акаунти УАЛ, стоп-слова → data/patterns.json
+mention_filters.py # «Не про УАЛ» і стоп-слова для згадок
 storage.py       # data/*.csv з дедуплікацією за (дата + ключове слово …)
 config.py        # налаштування з .env, часовий пояс Europe/Kyiv
 collector/
@@ -79,6 +82,7 @@ collector/
   instagram.py   # Instagram Graph API (тільки офіційне API)
   facebook.py    # Facebook Graph API (тільки власна сторінка)
   meta.py        # спільний клієнт Graph API, токен не потрапляє в журнали
+  accounts.py    # акаунти УАЛ: підписники й активність → data/accounts.csv
   mentions/      # пошук згадок за ключовими словами й хештегами -> data/mentions.csv
     web.py           # Google Новини (RSS) + Brave Search API
     telegram.py      # Telethon (глобальний пошук) + t.me/s/<канал>
@@ -170,6 +174,9 @@ Instagram, Facebook і TikTok не мають відкритого API для п
 - `mentions.csv`: `platform, url, query, kind, author, title, text, published_at, likes, comments,
   shares, views, first_seen, fetched_at` (дедуплікація за `platform + url`, `first_seen` не змінюється);
 - `ig_tags.csv`: кількість публікацій за хештегами Instagram по днях;
+- `accounts.csv`: щоденні знімки акаунтів УАЛ (`date, platform, handle, followers, posts_7d, posts_30d,
+  recent_likes, recent_comments, …`);
+- `mention_flags.json`: згадки, позначені «Не про УАЛ»;
 - `telegram.session`: сесія Telegram (доступ до акаунта, не передавайте нікому);
 - `status.json`: стан кожного джерела;
 - `patterns.json`: пошукові запити й хештеги;
