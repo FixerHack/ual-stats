@@ -196,16 +196,19 @@ pre.log { margin: 12px 0 0; max-height: 320px; overflow: auto; padding: 12px; ba
 .links-table th { text-align: left; font-weight: 600; white-space: nowrap; width: 1%; padding-right: 24px; }
 .links-table a { word-break: break-all; }
 
-/* Згадки */
+/* Згадки: компактна стрічка з власною прокруткою */
 .mt-panel { display: none; }
 .muted-count { color: var(--text-3); font-weight: 500; }
-.feed { list-style: none; margin: 0; padding: 0; }
-.feed-item { padding: 14px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.feed-item:first-child { border-top: 0; padding-top: 4px; }
-.feed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.feed { list-style: none; margin: 0; padding: 0 4px 0 0; max-height: 440px; overflow-y: auto; overscroll-behavior: contain; }
+.feed-item { padding: 8px 0; border-top: 1px solid var(--border); display: grid; gap: 2px; min-width: 0; }
+.feed-item:first-child { border-top: 0; padding-top: 0; }
+.feed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: var(--text-2); }
+.feed-meta .tag { padding: 0 6px; font-size: 11px; }
 .feed-platform { font-weight: 600; color: var(--text); }
-.feed-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
-.feed-link { font-weight: 600; color: var(--brand); text-decoration: none; overflow-wrap: anywhere; line-height: 1.4; }
+.feed-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.feed-link { font-size: 14px; font-weight: 600; color: var(--brand); text-decoration: none; line-height: 1.35;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .feed-link:hover { text-decoration: underline; }
-.feed-text { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.feed-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-3); }
+.feed-text { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.4; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.feed-foot { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; color: var(--text-3); }

@@ -285,8 +285,8 @@
               {% if m.date %}<span class="num">{{ m.date }}</span>{% endif %}
               {% if m.new %}<span class="tag good">нове</span>{% endif %}
             </div>
-            <a class="feed-link" href="{{ m.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ m.title or m.text or m.url }}</a>
-            {% if m.title and m.text %}<p class="feed-text">{{ m.text }}</p>{% endif %}
+            <a class="feed-link" href="{{ m.url }}" title="{{ m.title or m.text }}" target="_blank" rel="noopener noreferrer nofollow">{{ m.title or m.text or m.url }}</a>
+            {% if m.title and m.text %}<p class="feed-text" title="{{ m.text }}">{{ m.text }}</p>{% endif %}
             <div class="feed-foot">
               {% if m.metrics %}<span class="num">{{ m.metrics }}</span>{% endif %}
               <span>запит: {{ m.query }}</span>

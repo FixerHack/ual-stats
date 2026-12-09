@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from datetime import datetime
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 import pandas as pd
 
@@ -21,7 +23,7 @@ from collector.mentions.browser import browser_page, captcha_cleared, cookies_fo
 from collector.mentions.common import (
     BlockedError, hashtag_queries, keyword_queries, mention, pause, to_frame,
 )
-from config import Settings, env_int
+from config import KYIV, Settings, env_int
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,7 @@ HASHTAG_URL = "https://www.facebook.com/hashtag/{q}"
 EXTRACT_JS = r"""
 () => {
   const out = [], seen = new Set();
-  const postRe = /facebook\.com\/(.+\/posts\/|.+\/videos\/|reel\/|permalink\.php|story\.php|photo|groups\/[^/]+\/(posts|permalink)\/)/;
+  const postRe = /facebook\.com\/([^/?#]+\/posts\/[^/?#]+|[^/?#]+\/videos\/(.+\/)?\d+|reel\/\d+|watch\/?\?v=\d+|permalink\.php\?.*story_fbid=|story\.php\?.*story_fbid=|photo\/?\?.*fbid=|groups\/[^/]+\/(posts|permalink)\/\d+)/;
   for (const a of document.querySelectorAll('a[href]')) {
     let href = a.href;
     if (!postRe.test(href)) continue;
@@ -78,6 +80,47 @@ def _check_blocked(page: Any) -> None:
         raise BlockedError("Facebook показав капчу. Запустіть збір із SCRAPE_HEADLESS=0 і розв'яжіть її вручну")
 
 
+# Написи інтерфейсу, які трапляються в тексті картки поста
+UI_LINES = {
+    "індикатор статусу в мережі", "у мережі", "стежити", "·", "ші-контент", "подобається", "коментувати",
+    "поділитися", "надіслати", "відповісти", "усі реакції:", "переглянути більше", "ще", "реклама",
+    "кількість непрочитаних сповіщень", "результати пошуку", "фільтри", "follow", "like", "comment", "share",
+}
+MONTHS = {
+    "січ": 1, "лют": 2, "берез": 3, "квіт": 4, "трав": 5, "черв": 6,
+    "лип": 7, "серп": 8, "верес": 9, "жовт": 10, "листопад": 11, "груд": 12,
+}
+DATE_RE = re.compile(r"(\d{1,2})\s+([а-яіїєґ]+)\s+(\d{4})\s*р\.?(?:\s*о\s*(\d{1,2}):(\d{2}))?", re.I)
+
+# «· 2 дн., 2 дні тому неділя, » перед датою
+LEAD_RE = re.compile(r"^[\s·]*(\d+\s*(дн|год|хв)\.?,?\s*\d*\s*\S*\s*тому\s*)?([а-яіїєґ']+,\s*)?[\s·]*", re.I)
+
+
+def _date(text: str) -> str:
+    """«6 грудня 2026 р. о 13:07» -> ISO (Київ)."""
+    m = DATE_RE.search(text)
+    if not m:
+        return ""
+    word = m.group(2).lower()
+    month = next((n for prefix, n in MONTHS.items() if word.startswith(prefix)), None)
+    if not month:
+        return ""
+    try:
+        dt = datetime(int(m.group(3)), month, int(m.group(1)), int(m.group(4) or 0), int(m.group(5) or 0), tzinfo=KYIV)
+    except ValueError:
+        return ""
+    return dt.isoformat(timespec="seconds")
+
+
+def _author(lines: list[str], url: str) -> str:
+    for line in lines[:6]:
+        clean = line.strip(" ·")
+        if clean and clean.lower() not in UI_LINES and len(clean) <= 80 and not DATE_RE.search(clean):
+            return clean
+    slug = urlparse(url).path.strip("/").split("/")[0]
+    return slug if slug not in ("reel", "watch", "permalink.php", "story.php", "photo", "groups") else ""
+
+
 def _rows(items: list[dict[str, str]], query: str, kind: str) -> list[dict[str, Any]]:
     rows, texts = [], set()
     for item in items:
@@ -87,10 +130,16 @@ def _rows(items: list[dict[str, str]], query: str, kind: str) -> list[dict[str, 
             continue  # кілька посилань одного поста
         texts.add(key)
         lines = [line.strip() for line in text.splitlines() if line.strip()]
+        author = _author(lines, item["url"])
+        body = [ln for ln in lines if ln.strip(" ·").lower() not in UI_LINES and ln != author
+                and not DATE_RE.fullmatch(ln.strip())]
+        joined = DATE_RE.sub("", " ".join(body), count=1)
+        joined = LEAD_RE.sub("", joined)
         rows.append(mention(
             "facebook", item["url"], query, kind,
-            author=lines[0] if lines else "",
-            text=" ".join(lines[1:]) if len(lines) > 1 else text,
+            author=author,
+            text=joined,
+            published_at=_date(text),
         ))
     return rows
 

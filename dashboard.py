@@ -341,16 +341,20 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
 
     def item(r: pd.Series) -> dict[str, Any]:
         metrics = [f"{_fmt_int(r[m])} {label}" for m, label in METRICS if pd.notna(r.get(m)) and r.get(m)]
-        title, text = str(r.get("title") or ""), str(r.get("text") or "")
+        def txt(key: str) -> str:
+            value = r.get(key)
+            return "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value)
+
+        title, text = txt("title"), txt("text")
         return {
             "platform": PLATFORMS.get(r["platform"], r["platform"]),
             "color": PLATFORM_COLORS.get(r["platform"], OTHER),
             "date": r["when"].strftime("%d.%m.%Y") if pd.notna(r["when"]) else "",
-            "author": r.get("author") or "",
+            "author": txt("author"),
             "title": title,
             "text": text if len(text) <= 280 else text[:279] + "…",
             "url": r["url"],
-            "query": r.get("query") or "",
+            "query": txt("query"),
             "metrics": " · ".join(metrics),
             "new": bool(r["is_new"]),
         }
