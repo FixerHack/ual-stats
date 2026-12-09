@@ -13,7 +13,8 @@ from typing import Any, Iterable
 import pandas as pd
 import requests
 
-from config import KYIV, Settings, now_kyiv
+from config import KYIV, Settings, env_int, now_kyiv
+from mention_filters import PHRASE_RE, require_phrase
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +79,13 @@ def parse_cookies(raw: str) -> dict[str, str]:
 def clean_text(value: Any, limit: int = TEXT_LIMIT) -> str:
     """Один рядок без зайвих пробілів, обрізаний до limit символів."""
     text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    if len(text) <= limit:
+        return text
+    # Довгий текст: беремо уривок навколо назви академії, щоб вона лишилася у збереженому тексті.
+    match = PHRASE_RE.search(text)
+    start = 0 if not match or match.end() < limit - 1 else max(0, match.start() - limit // 3)
+    piece = text[start: start + limit - 2]
+    return ("…" if start else "") + piece + ("…" if start + len(piece) < len(text) else "")
 
 
 def iso_from_ts(ts: Any) -> str:
@@ -129,9 +136,31 @@ def mention(platform: str, url: str, query: str, kind: str, **fields: Any) -> di
     return row
 
 
+def search_days() -> int:
+    """За скільки останніх днів зберігати згадки (MENTION_DAYS, типово 30)."""
+    return env_int("MENTION_DAYS", 30)
+
+
+def _relevant(row: dict[str, Any], since: pd.Timestamp) -> bool:
+    """Є повна назва академії і згадка не старша за MENTION_DAYS (дата невідома — лишаємо)."""
+    if require_phrase() and not PHRASE_RE.search(f"{row.get('title', '')} {row.get('text', '')}"):
+        return False
+    when = pd.to_datetime(row.get("published_at") or None, utc=True, errors="coerce")
+    return pd.isna(when) or when >= since
+
+
 def to_frame(rows: Iterable[dict[str, Any]]) -> pd.DataFrame:
-    """Рядки -> DataFrame; одна URL, знайдена кількома запитами, зливається в один рядок."""
+    """Рядки -> DataFrame; одна URL, знайдена кількома запитами, зливається в один рядок.
+
+    Лишаються тільки згадки з повною назвою академії за останні MENTION_DAYS днів.
+    """
     rows = [r for r in rows if r.get("url")]
+    found = len(rows)
+    since = pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=search_days())
+    rows = [r for r in rows if _relevant(r, since)]
+    if found != len(rows):
+        log.info("Згадки: %d з %d знайдених містять повну назву і свіжіші за %d дн.",
+                 len(rows), found, search_days())
     if not rows:
         return pd.DataFrame(columns=MENTION_COLUMNS)
     df = pd.DataFrame(rows, columns=MENTION_COLUMNS)

@@ -21,7 +21,8 @@ import pandas as pd
 from bs4 import BeautifulSoup
 
 from collector.mentions.common import (
-    BlockedError, hashtag_queries, http_session, iso_from_dt, keyword_queries, mention, run_queries, to_frame,
+    BlockedError, hashtag_queries, http_session, iso_from_dt, keyword_queries, mention, run_queries, search_days,
+    to_frame,
 )
 from config import DATA_DIR, Settings, env_int, now_kyiv
 
@@ -103,7 +104,7 @@ async def _global_search(queries: list[tuple[str, str]]) -> list[dict[str, Any]]
     в чатах і каналах, на які підписаний акаунт (messages.searchGlobal)."""
     from telethon import errors, functions, types
 
-    days = env_int("TG_SEARCH_DAYS", 30)
+    days = env_int("TG_SEARCH_DAYS", search_days())
     limit = min(100, env_int("TG_SEARCH_LIMIT", 100))
     min_date = now_kyiv() - timedelta(days=days)
     premium = True

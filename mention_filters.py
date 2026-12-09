@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 from typing import Any
 
@@ -19,6 +20,26 @@ from config import DATA_DIR, now_kyiv
 log = logging.getLogger(__name__)
 
 FLAGS_FILE = DATA_DIR / "mention_flags.json"
+
+# Згадка рахується, лише якщо в ній є всі три слова разом: «Українська академія лідерства»
+# (у будь-якому відмінку й регістрі, зокрема як хештег без пробілів) або англійською чи російською.
+_GAP = r"[\s_\-–—«»\"'.]*"
+PHRASE_RE = re.compile(
+    rf"українськ\w*{_GAP}академі\w*{_GAP}лідерств\w*"
+    rf"|ukrainian{_GAP}leadership{_GAP}academy"
+    rf"|украинск\w*{_GAP}академи\w*{_GAP}лидерств\w*",
+    re.IGNORECASE,
+)
+
+
+def require_phrase() -> bool:
+    """MENTION_REQUIRE_PHRASE=0 вимикає перевірку на повну назву."""
+    return os.getenv("MENTION_REQUIRE_PHRASE", "1") != "0"
+
+
+def has_phrase(text: str) -> bool:
+    """Чи є в тексті повна назва академії (всі три слова разом)."""
+    return bool(PHRASE_RE.search(text or ""))
 _lock = threading.RLock()
 
 
@@ -67,14 +88,16 @@ def stop_word_hits(text: str, stop_words: list[str]) -> list[str]:
 
 
 def apply(df: pd.DataFrame, stop_words: list[str]) -> pd.DataFrame:
-    """Прибирає позначені «Не про УАЛ» і ті, що містять стоп-слова."""
+    """Прибирає позначені «Не про УАЛ», ті, що містять стоп-слова, і ті, де немає повної назви."""
     if df.empty:
         return df
     flagged = set(load_flags())
     keep = ~df["url"].isin(flagged)
+    content = df["title"].fillna("").astype(str) + " " + df["text"].fillna("").astype(str)
+    if require_phrase():
+        keep &= content.str.contains(PHRASE_RE)
     if stop_words:
-        blob = (df.get("title", "").fillna("").astype(str) + " " + df.get("text", "").fillna("").astype(str)
-                + " " + df.get("author", "").fillna("").astype(str)).str.casefold()
+        blob = (content + " " + df["author"].fillna("").astype(str)).str.casefold()
         for word in stop_words:
             keep &= ~blob.str.contains(word.casefold(), regex=False)
     return df[keep]

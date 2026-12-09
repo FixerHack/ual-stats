@@ -18,7 +18,7 @@ import pandas as pd
 from bs4 import BeautifulSoup
 
 from collector.mentions.common import (
-    BlockedError, http_session, iso_from_dt, keyword_queries, mention, run_queries,
+    BlockedError, http_session, iso_from_dt, keyword_queries, mention, run_queries, search_days,
 )
 from config import Settings
 
@@ -39,8 +39,9 @@ def is_configured() -> bool:
 
 
 def fetch_news(query: str, kind: str = "keyword") -> list[dict[str, Any]]:
-    """Google Новини за запитом (до ~100 останніх статей)."""
-    resp = http_session().get(NEWS_RSS.format(q=quote_plus(_quoted(query))), timeout=30)
+    """Google Новини за запитом за останні MENTION_DAYS днів (до ~100 статей)."""
+    q = f"{_quoted(query)} when:{search_days()}d"
+    resp = http_session().get(NEWS_RSS.format(q=quote_plus(q)), timeout=30)
     if resp.status_code == 429:
         raise BlockedError("Google Новини: забагато запитів (429)")
     resp.raise_for_status()
