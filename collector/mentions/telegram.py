@@ -1,7 +1,8 @@
 """Telegram: згадки за ключовими словами й хештегами.
 
 Два способи, можна разом:
-- **Глобальний пошук** по всіх публічних каналах і групах — офіційний API Telegram (Telethon).
+- **Пошук через офіційний API Telegram** (Telethon): хештеги — по всіх публічних каналах;
+  слова — по всіх каналах лише з Telegram Premium, інакше в чатах/каналах, на які підписаний акаунт.
   Потрібні TG_API_ID і TG_API_HASH з https://my.telegram.org та одноразовий вхід:
   `python main.py telegram-login` (сесія зберігається в data/telegram.session).
 - **Публічні канали без входу** (TG_CHANNELS=channel1,channel2): пошук на сторінці t.me/s/<канал>.
@@ -61,58 +62,99 @@ def login() -> None:
     if not _api_configured():
         raise SystemExit("Задайте TG_API_ID і TG_API_HASH у .env (див. SETUP.md, розділ Telegram)")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    client = _client()
-    client.start()  # запитує телефон, код і пароль 2FA у терміналі
-    me = client.get_me()
-    log.info("Telegram: вхід виконано як %s", getattr(me, "username", None) or me.id)
-    client.disconnect()
-    SESSION_PATH.with_suffix(".session").chmod(0o600)
+
+    async def run() -> None:
+        client = _client()
+        await client.start()  # запитує телефон, код і пароль 2FA у терміналі
+        me = await client.get_me()
+        log.info("Telegram: вхід виконано як %s", f"@{me.username}" if me.username else me.id)
+        await client.disconnect()
+
+    asyncio.run(run())
+    SESSION_PATH.with_suffix(".session").chmod(0o600)  # сесія = доступ до акаунта
+
+
+def _rows_from(result: Any, query: str, kind: str) -> list[dict[str, Any]]:
+    """Повідомлення з публічних каналів/груп (з username) -> рядки згадок."""
+    chats = {c.id: c for c in result.chats}
+    rows = []
+    for msg in result.messages:
+        peer = getattr(msg.peer_id, "channel_id", None)
+        chat = chats.get(peer) if peer else None
+        username = getattr(chat, "username", None) if chat else None
+        if not username:
+            continue  # приватні чати без публічного посилання не зберігаємо
+        rows.append(mention(
+            "telegram", f"https://t.me/{username}/{msg.id}", query, kind,
+            author=f"@{username}",
+            title=getattr(chat, "title", ""),
+            text=msg.message,
+            published_at=iso_from_dt(msg.date),
+            views=msg.views or "",
+            shares=msg.forwards or "",
+            comments=getattr(msg.replies, "replies", "") if msg.replies else "",
+        ))
+    return rows
 
 
 async def _global_search(queries: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Хештеги — по всіх публічних каналах (channels.searchPosts, безкоштовно).
+    Слова — по всіх публічних каналах, якщо в акаунта є Telegram Premium; інакше лише
+    в чатах і каналах, на які підписаний акаунт (messages.searchGlobal)."""
     from telethon import errors, functions, types
 
     days = env_int("TG_SEARCH_DAYS", 30)
-    per_query = env_int("TG_SEARCH_LIMIT", 100)
+    limit = min(100, env_int("TG_SEARCH_LIMIT", 100))
     min_date = now_kyiv() - timedelta(days=days)
+    premium = True
     rows: list[dict[str, Any]] = []
     async with _client() as client:
         if not await client.is_user_authorized():
             raise BlockedError("Telegram: сесію не авторизовано, виконайте `python main.py telegram-login`")
+
+        async def own_chats(q: str) -> Any:
+            return await client(functions.messages.SearchGlobalRequest(
+                q=q, filter=types.InputMessagesFilterEmpty(), min_date=min_date, max_date=None,
+                offset_rate=0, offset_peer=types.InputPeerEmpty(), offset_id=0, limit=limit,
+            ))
+
         for i, (query, kind) in enumerate(queries):
             if i:
                 await asyncio.sleep(3)
+            label = query
             try:
-                result = await client(functions.messages.SearchGlobalRequest(
-                    q=query, filter=types.InputMessagesFilterEmpty(), min_date=min_date, max_date=None,
-                    offset_rate=0, offset_peer=types.InputPeerEmpty(), offset_id=0, limit=per_query,
-                ))
+                if kind == "hashtag":
+                    result = await client(functions.channels.SearchPostsRequest(
+                        offset_rate=0, offset_peer=types.InputPeerEmpty(), offset_id=0, limit=limit,
+                        hashtag=query.lstrip("#"),
+                    ))
+                elif premium:
+                    try:
+                        result = await client(functions.channels.SearchPostsRequest(
+                            offset_rate=0, offset_peer=types.InputPeerEmpty(), offset_id=0, limit=limit,
+                            query=query,
+                        ))
+                    except errors.PremiumAccountRequiredError:
+                        premium = False
+                        log.info("Telegram: пошук слів по всіх каналах потребує Telegram Premium — "
+                                 "шукаю слова лише в чатах і каналах, на які підписаний акаунт")
+                        result = await own_chats(query)
+                        label = f"{query} (підписки)"
+                else:
+                    result = await own_chats(query)
+                    label = f"{query} (підписки)"
             except errors.FloodWaitError as exc:
                 if exc.seconds > 120:
-                    log.error("Telegram: ліміт, чекати %d с — зупиняю пошук", exc.seconds)
+                    log.error("Telegram: ліміт запитів, чекати %d с — зупиняю пошук", exc.seconds)
                     break
                 await asyncio.sleep(exc.seconds + 1)
                 continue
-            chats = {c.id: c for c in result.chats}
-            found = 0
-            for msg in result.messages:
-                peer = getattr(msg.peer_id, "channel_id", None)
-                chat = chats.get(peer) if peer else None
-                username = getattr(chat, "username", None) if chat else None
-                if not username:
-                    continue  # приватні групи без публічного посилання не зберігаємо
-                rows.append(mention(
-                    "telegram", f"https://t.me/{username}/{msg.id}", query, kind,
-                    author=f"@{username}",
-                    title=getattr(chat, "title", ""),
-                    text=msg.message,
-                    published_at=iso_from_dt(msg.date),
-                    views=msg.views or "",
-                    shares=msg.forwards or "",
-                    comments=getattr(msg.replies, "replies", "") if msg.replies else "",
-                ))
-                found += 1
-            log.info("Telegram «%s»: %d", query, found)
+            except errors.RPCError as exc:
+                log.warning("Telegram «%s»: %s", query, exc)
+                continue
+            found = _rows_from(result, query, kind)
+            rows.extend(found)
+            log.info("Telegram «%s»: %d", label, len(found))
     return rows
 
 

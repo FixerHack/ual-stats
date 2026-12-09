@@ -297,10 +297,13 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
     if df.empty:
         return None
     if noisy:
-        skip = {n.lower() for n in noisy}
-        keep = df["query"].fillna("").map(
-            lambda q: any(part.strip().lower() not in skip for part in str(q).split(",") if part.strip())
-        )
+        skip = {n.lower().replace(" ", "") for n in noisy}
+
+        def relevant(q: str) -> bool:
+            parts = [p.strip().lstrip("#").lower().replace(" ", "") for p in str(q).split(",") if p.strip()]
+            return any(p not in skip for p in parts)
+
+        keep = df["query"].fillna("").map(relevant)
         df = df[keep]
         if df.empty:
             return None

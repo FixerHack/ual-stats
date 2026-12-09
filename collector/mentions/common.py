@@ -39,8 +39,10 @@ def keyword_queries(settings: Settings) -> list[str]:
 
 
 def hashtag_queries(settings: Settings) -> list[str]:
-    """Хештеги без «#», у нижньому регістрі."""
-    return list(dict.fromkeys(t.lstrip("#").lower() for t in settings.hashtags if t.strip("#")))
+    """Хештеги без «#», у нижньому регістрі; без однойменних з неоднозначними словами (#ual)."""
+    noisy = {k.lower().replace(" ", "") for k in settings.noisy_keywords}
+    tags = (t.lstrip("#").lower() for t in settings.hashtags if t.strip("#"))
+    return list(dict.fromkeys(t for t in tags if t not in noisy))
 
 
 def pause(kind: str = "SCRAPE") -> None:
