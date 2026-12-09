@@ -288,10 +288,22 @@ def _fmt_int(value: float) -> str:
     return f"{value:,.0f}".replace(",", " ")
 
 
-def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, per_tab: int = 60) -> dict[str, Any] | None:
-    """Картки по платформах, графік нових згадок за тижнями, стрічка останніх згадок."""
+def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | None = None,
+                   per_tab: int = 60) -> dict[str, Any] | None:
+    """Картки по платформах, графік нових згадок за тижнями, стрічка останніх згадок.
+
+    Згадки, знайдені лише за неоднозначними запитами, не показуються.
+    """
     if df.empty:
         return None
+    if noisy:
+        skip = {n.lower() for n in noisy}
+        keep = df["query"].fillna("").map(
+            lambda q: any(part.strip().lower() not in skip for part in str(q).split(",") if part.strip())
+        )
+        df = df[keep]
+        if df.empty:
+            return None
     df = df.copy()
     _num(df, [m for m, _ in METRICS])
     published = pd.to_datetime(df["published_at"], errors="coerce", utc=True, format="mixed")
@@ -442,7 +454,7 @@ def _build(settings: Settings) -> dict[str, Any]:
         "fb_cards": fb_cards,
         "chart_fb": single_series(pd.to_datetime(fb_followers["date"]), fb_followers["value"], "Підписники")
         if not fb_followers.empty and len(fb_followers) > 1 else None,
-        "mentions": mentions_block(data["mentions"], data["ig_tags"]),
+        "mentions": mentions_block(data["mentions"], data["ig_tags"], settings.noisy_keywords),
         "status": status_rows(status),
         "csv_files": [
             {"name": n, "size": f"{max(1, storage.csv_path(n).stat().st_size // 1024)} KB"}
