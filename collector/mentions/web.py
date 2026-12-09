@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote_plus, urlparse
@@ -25,7 +26,19 @@ from config import Settings
 log = logging.getLogger(__name__)
 
 DATASET = "mentions"
-NEWS_RSS = "https://news.google.com/rss/search?q={q}&hl=uk&gl=UA&ceid=UA:uk"
+NEWS_RSS = "https://news.google.com/rss/search?q={q}&hl={hl}&gl={gl}&ceid={gl}:{lang}"
+# Видання Google Новин (країна:мова): пошук не лише по Україні — діаспора, партнери, англомовні ЗМІ.
+DEFAULT_NEWS_EDITIONS = "UA:uk,US:en,GB:en,CA:en,PL:pl,DE:de"
+
+
+def news_editions() -> list[tuple[str, str]]:
+    """NEWS_EDITIONS="UA:uk,US:en,..." -> [("UA", "uk"), ...]."""
+    out = []
+    for item in os.getenv("NEWS_EDITIONS", DEFAULT_NEWS_EDITIONS).split(","):
+        gl, _, lang = item.strip().partition(":")
+        if gl and lang:
+            out.append((gl.upper(), lang.lower()))
+    return out or [("UA", "uk")]
 BRAVE_WEB = "https://api.search.brave.com/res/v1/web/search"
 
 
@@ -39,9 +52,23 @@ def is_configured() -> bool:
 
 
 def fetch_news(query: str, kind: str = "keyword") -> list[dict[str, Any]]:
-    """Google Новини за запитом за останні MENTION_DAYS днів (до ~100 статей)."""
-    q = f"{_quoted(query)} when:{search_days()}d"
-    resp = http_session().get(NEWS_RSS.format(q=quote_plus(q)), timeout=30)
+    """Google Новини за запитом за останні MENTION_DAYS днів (до ~100 статей) в усіх виданнях NEWS_EDITIONS."""
+    q = quote_plus(f"{_quoted(query)} when:{search_days()}d")
+    rows: list[dict[str, Any]] = []
+    for i, (gl, lang) in enumerate(news_editions()):
+        if i:
+            time.sleep(2)
+        rows += _news_edition(query, kind, q, gl, lang)
+    # одна стаття в кількох виданнях — різні посилання Google; лишаємо першу за (джерело, заголовок)
+    unique: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        unique.setdefault((row["author"], row["title"]), row)
+    return list(unique.values())
+
+
+def _news_edition(query: str, kind: str, q: str, gl: str, lang: str) -> list[dict[str, Any]]:
+    hl = "uk" if lang == "uk" else f"{lang}-{gl}"
+    resp = http_session().get(NEWS_RSS.format(q=q, hl=hl, gl=gl, lang=lang), timeout=30)
     if resp.status_code == 429:
         raise BlockedError("Google Новини: забагато запитів (429)")
     resp.raise_for_status()
@@ -65,9 +92,9 @@ def fetch_news(query: str, kind: str = "keyword") -> list[dict[str, Any]]:
 
 
 def fetch_web(query: str, kind: str = "keyword") -> list[dict[str, Any]]:
-    """Brave Search API: до 20 вебрезультатів, країна Україна."""
+    """Brave Search API: до 20 вебрезультатів з усього світу."""
     resp = http_session({"Accept": "application/json", "X-Subscription-Token": os.environ["BRAVE_API_KEY"]}).get(
-        BRAVE_WEB, params={"q": _quoted(query), "country": "UA", "count": 20}, timeout=30
+        BRAVE_WEB, params={"q": _quoted(query), "country": os.getenv("BRAVE_COUNTRY", "ALL"), "count": 20}, timeout=30
     )
     if resp.status_code == 429:
         raise BlockedError("Brave Search: вичерпано ліміт запитів (429)")

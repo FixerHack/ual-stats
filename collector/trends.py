@@ -155,20 +155,22 @@ class TrendsCollector:
                 self._client = None  # нові cookies
         raise TrendsUnavailable(desc)  # pragma: no cover
 
-    def _job(self, batch: list[str], timeframe: str, method: str) -> Callable[[TrendReq], Any]:
+    def _job(self, batch: list[str], timeframe: str, method: str, geo: str) -> Callable[[TrendReq], Any]:
         """Повертає функцію, що (за потреби) будує payload і викликає метод pytrends."""
 
         def run(client: TrendReq) -> Any:
-            key = (tuple(batch), timeframe)
+            key = (tuple(batch), timeframe, geo)
             if self._payload_key != key:
                 client.build_payload(
-                    batch, cat=self.s.category, timeframe=timeframe, geo=self.s.geo, gprop=""
+                    batch, cat=self.s.category, timeframe=timeframe, geo=geo, gprop=""
                 )
                 self._payload_key = key
             if method == "interest_over_time":
                 return client.interest_over_time()
             if method == "interest_by_region":
                 return client.interest_by_region(resolution="REGION", inc_low_vol=True)
+            if method == "interest_by_country":
+                return client.interest_by_region(resolution="COUNTRY", inc_low_vol=True)
             if method == "related_queries":
                 try:
                     return client.related_queries()
@@ -181,29 +183,32 @@ class TrendsCollector:
     # --- публічне --------------------------------------------------------
 
     def collect(self) -> dict[str, pd.DataFrame]:
-        """Повертає {'trends_12m', 'trends_7d', 'regions', 'related'} -> DataFrame."""
+        """Повертає {'trends_12m', 'trends_7d', 'regions', 'countries', 'related'} -> DataFrame."""
         batches = make_batches(self.s.keywords, self.s.anchor, self.s.batch_size)
         log.info("Trends: %d пачок, якір '%s': %s", len(batches), self.s.anchor, batches)
 
         frames: dict[str, list[tuple[int, pd.DataFrame]]] = {
-            "trends_12m": [], "trends_7d": [], "regions": [],
+            "trends_12m": [], "trends_7d": [], "regions": [], "countries": [],
         }
         related_rows: list[dict[str, Any]] = []
+        geo, region_geo = self.s.geo, self.s.region_geo or self.s.geo
         jobs = [
-            ("trends_12m", TIMEFRAME_12M, "interest_over_time"),
-            ("regions", TIMEFRAME_12M, "interest_by_region"),
-            ("related", TIMEFRAME_12M, "related_queries"),
-            ("trends_7d", TIMEFRAME_7D, "interest_over_time"),
+            ("trends_12m", TIMEFRAME_12M, "interest_over_time", geo),
+            ("related", TIMEFRAME_12M, "related_queries", geo),
+            ("trends_7d", TIMEFRAME_7D, "interest_over_time", geo),
         ]
+        if not geo:  # увесь світ: розбивка за країнами
+            jobs.insert(1, ("countries", TIMEFRAME_12M, "interest_by_country", ""))
+        jobs.append(("regions", TIMEFRAME_12M, "interest_by_region", region_geo))
         aborted = False
         for i, batch in enumerate(batches):
-            for name, timeframe, method in jobs:
+            for name, timeframe, method, job_geo in jobs:
                 if aborted:
                     self.errors.append(f"{name} batch {i}: skipped after rate limit")
                     continue
                 desc = f"{name} [{i + 1}/{len(batches)}] {batch}"
                 try:
-                    result = self._call(desc, self._job(batch, timeframe, method))
+                    result = self._call(desc, self._job(batch, timeframe, method, job_geo))
                 except TrendsUnavailable as exc:
                     log.error("Google Trends недоступний, зупиняю збір: %s", exc)
                     self.errors.append(str(exc))
@@ -249,10 +254,11 @@ class TrendsCollector:
                 df["date"] = pd.to_datetime(df["date"]).dt.strftime(fmt)
                 out[name] = df
 
-        regions = normalize_batches(frames["regions"], self.s.anchor, "region")
-        if not regions.empty:
-            regions.insert(0, "date", today)
-            out["regions"] = regions
+        for name in ("regions", "countries"):
+            df = normalize_batches(frames[name], self.s.anchor, "region")
+            if not df.empty:
+                df.insert(0, "date", today)
+                out[name] = df
 
         if related_rows:
             related = pd.DataFrame(related_rows)

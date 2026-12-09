@@ -90,6 +90,7 @@ main { padding: 28px 0 56px; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .kpi-value { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.kpi-sub { color: var(--text-2); font-size: 13px; }
 .kpi-value.muted { font-size: 16px; font-weight: 500; color: var(--text-3); }
 .spark { width: 110px; height: 32px; flex: none; }
 .delta { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }

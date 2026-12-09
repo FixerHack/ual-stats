@@ -101,6 +101,7 @@ class Settings:
     noisy_keywords: list[str]
     hashtags: list[str]
     geo: str
+    region_geo: str
     hl: str
     tz_offset: int
     category: int
@@ -133,7 +134,10 @@ def load_settings(fast: bool = False) -> Settings:
         anchor=p.anchor,
         noisy_keywords=p.noisy_terms,
         hashtags=list(p.hashtags),
-        geo=os.getenv("TRENDS_GEO", "UA"),
+        # "" — увесь світ (динаміка, пов'язані запити, розбивка за країнами);
+        # області — окремим запитом по країні TRENDS_REGION_GEO.
+        geo=os.getenv("TRENDS_GEO", ""),
+        region_geo=os.getenv("TRENDS_REGION_GEO", "UA"),
         hl=os.getenv("TRENDS_HL", "uk-UA"),
         tz_offset=kyiv_tz_offset_minutes(),
         category=env_int("TRENDS_CATEGORY", 0),

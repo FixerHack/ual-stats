@@ -20,6 +20,7 @@ KEYS: dict[str, list[str]] = {
     "trends_12m": ["date", "keyword"],
     "trends_7d": ["date", "keyword"],
     "regions": ["date", "keyword", "region"],
+    "countries": ["date", "keyword", "region"],
     "related": ["date", "keyword", "kind", "query"],
     "gsc": ["date", "query"],
     "instagram": ["date", "hashtag"],

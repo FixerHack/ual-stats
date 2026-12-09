@@ -404,10 +404,13 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
 ACCOUNT_PLATFORMS = {"instagram": "Instagram", "facebook": "Facebook", "telegram": "Telegram"}
 
 
-def _capped(value: Any, seen: Any) -> str | None:
+def _capped(value: Any, seen: Any, covered: Any = None, days: int = 0) -> str | None:
+    """«N+», якщо завантажені пости не покривають усе вікно (справжнє число може бути більшим)."""
     if value is None or pd.isna(value):
         return None
     value = int(value)
+    if covered is not None and pd.notna(covered):
+        return f"{value}+" if int(covered) < days else str(value)
     return f"{value}+" if seen and pd.notna(seen) and value >= int(seen) > 0 else str(value)
 
 
@@ -416,11 +419,15 @@ def accounts_block(df: pd.DataFrame, accounts: list[Any]) -> dict[str, Any] | No
     if df.empty or not accounts:
         return None
     df = df.copy()
-    _num(df, ["followers", "posts_total", "posts_7d", "posts_30d", "recent_posts", "recent_likes",
+    if "covered_days" not in df.columns:
+        df["covered_days"] = None
+    _num(df, ["followers", "posts_total", "posts_7d", "posts_30d", "covered_days", "recent_posts", "recent_likes",
               "recent_comments", "recent_views"])
     df["date"] = pd.to_datetime(df["date"])
     rows = []
     first_date = df["date"].min()
+    totals: dict[str, Any] = {"followers": 0, "growth": {k: None for k, _ in WINDOWS}, "posts_30d": 0,
+                              "posts_capped": False, "count": 0, "rounded": False}
     for acc in accounts:
         hist = df[(df["platform"] == acc.platform) & (df["handle"] == acc.handle)].dropna(subset=["followers"])
         hist = hist.sort_values("date")
@@ -433,6 +440,16 @@ def accounts_block(df: pd.DataFrame, accounts: list[Any]) -> dict[str, Any] | No
         for key, days in WINDOWS:
             older = hist[hist["date"] <= last["date"] - pd.Timedelta(days=days)]
             growth[key] = int(last["followers"] - older.iloc[-1]["followers"]) if not older.empty else None
+        totals["count"] += 1
+        totals["followers"] += int(last["followers"])
+        totals["rounded"] |= acc.platform == "facebook"
+        for key, value in growth.items():
+            if value is not None:
+                totals["growth"][key] = (totals["growth"][key] or 0) + value
+        p30 = last.get("posts_30d")
+        if p30 is not None and pd.notna(p30):
+            totals["posts_30d"] += int(p30)
+            totals["posts_capped"] |= str(_capped(p30, last.get("recent_posts"), last.get("covered_days"), 30)).endswith("+")
         n = last.get("recent_posts")
         likes, comments = last.get("recent_likes"), last.get("recent_comments")
         avg_likes = likes / n if n and pd.notna(likes) else None
@@ -444,8 +461,8 @@ def accounts_block(df: pd.DataFrame, accounts: list[Any]) -> dict[str, Any] | No
             "handle": acc.handle, "url": acc.url, "missing": False,
             "followers": _fmt_int(last["followers"]), "growth": growth,
             # видно лише n останніх постів: якщо всі вони у вікні, справжнє число може бути більшим
-            "posts_7d": _capped(last.get("posts_7d"), n),
-            "posts_30d": _capped(last.get("posts_30d"), n),
+            "posts_7d": _capped(last.get("posts_7d"), n, last.get("covered_days"), 7),
+            "posts_30d": _capped(last.get("posts_30d"), n, last.get("covered_days"), 30),
             "avg_likes": _fmt_int(avg_likes) if avg_likes is not None else None,
             "avg_comments": _fmt_int(avg_comments) if avg_comments is not None else None,
             "er": f"{er:.1f}".replace(".", ",") if er is not None else None,
@@ -453,7 +470,8 @@ def accounts_block(df: pd.DataFrame, accounts: list[Any]) -> dict[str, Any] | No
             "date": last["date"].strftime("%d.%m.%Y"),
             "spark": sparkline(hist["followers"].tolist()[-60:], SEQ) if len(hist) > 1 else None,
         })
-    return {"rows": rows, "since": first_date.strftime("%d.%m.%Y"), "windows": WINDOW_TITLES}
+    totals["followers_fmt"] = _fmt_int(totals["followers"])
+    return {"rows": rows, "since": first_date.strftime("%d.%m.%Y"), "windows": WINDOW_TITLES, "totals": totals}
 
 
 # --- контекст ----------------------------------------------------------------
@@ -482,7 +500,7 @@ def build_context() -> dict[str, Any]:
 
 def _build(settings: Settings) -> dict[str, Any]:
     data = {name: storage.load(name) for name in storage.KEYS}
-    _num(data["trends_12m"], ["value"]); _num(data["trends_7d"], ["value"]); _num(data["regions"], ["value"])
+    _num(data["trends_12m"], ["value"]); _num(data["trends_7d"], ["value"]); _num(data["regions"], ["value"]); _num(data["countries"], ["value"])
     _num(data["related"], ["value"]); _num(data["gsc"], ["clicks", "impressions", "position"])
     _num(data["instagram"], ["recent_posts_24h"]); _num(data["facebook"], ["value"])
     if "is_brand" in data["gsc"].columns:
@@ -494,6 +512,7 @@ def _build(settings: Settings) -> dict[str, Any]:
     noisy = [k for k in settings.noisy_keywords if k in settings.keywords]
     t12, t7 = data["trends_12m"], data["trends_7d"]
     regions_html, top_regions = regions_chart(data["regions"], main_kw)
+    countries_html, top_countries = regions_chart(data["countries"], main_kw)
 
     ig, fb = data["instagram"], data["facebook"]
     ig_tags = [f"#{h}" for h in settings.hashtags]
@@ -529,6 +548,8 @@ def _build(settings: Settings) -> dict[str, Any]:
                                   height=260) if noisy else None,
         "chart_regions": regions_html,
         "top_regions": top_regions,
+        "chart_countries": countries_html,
+        "top_countries": top_countries,
         "related": related_blocks(data["related"], settings.keywords),
         "related_date": data["related"]["date"].max() if not data["related"].empty else None,
         "gsc": gsc_block(data["gsc"]),

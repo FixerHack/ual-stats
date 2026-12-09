@@ -37,9 +37,10 @@
 {% block subnav %}
 <nav class="subnav" aria-label="Розділи">
   <div class="container"><ul>
+    <li><a href="#summary">Головне</a></li>
     <li><a href="#overview">Огляд</a></li>
     <li><a href="#trend">Динаміка</a></li>
-    <li><a href="#regions">Регіони</a></li>
+    <li><a href="#regions">Країни й області</a></li>
     <li><a href="#related">Пов'язані запити</a></li>
     {% if accounts %}<li><a href="#accounts">Акаунти УАЛ</a></li>{% endif %}
     {% if mentions %}<li><a href="#mentions">Згадки</a></li>{% endif %}
@@ -53,6 +54,55 @@
 {% block content %}
 {% if stale %}
 <div class="banner warning" role="status">Дані Google Trends не оновлювалися понад 2 дні. Показано останні доступні значення.</div>
+{% endif %}
+
+{% set acc_t = accounts.totals if accounts else none %}
+{% set anchor_card = (cards|selectattr('keyword', 'equalto', anchor)|list|first) if cards else none %}
+{% if acc_t or mentions or gsc or anchor_card %}
+<section class="section" id="summary">
+  <div class="section-head">
+    <div>
+      <h2>Головне</h2>
+      <p>Загальна картина по всіх джерелах. Деталі — у розділах нижче.</p>
+    </div>
+  </div>
+  <div class="kpis">
+    {% if acc_t and acc_t.count %}
+    <article class="kpi">
+      <div class="kpi-label"><span>Підписники всіх акаунтів УАЛ</span></div>
+      <div class="kpi-value num">{% if acc_t.rounded %}≈ {% endif %}{{ acc_t.followers_fmt }}</div>
+      <div class="kpi-sub">{% set g = acc_t.growth.d7 %}{% if g is none %}приріст за тиждень з'явиться згодом{% elif g > 0 %}<span class="delta up">+{{ g }}</span> за тиждень{% elif g < 0 %}<span class="delta down">{{ g }}</span> за тиждень{% else %}без змін за тиждень{% endif %} · {{ acc_t.count }} акаунтів</div>
+    </article>
+    <article class="kpi">
+      <div class="kpi-label"><span>Публікацій акаунтів УАЛ за 30 днів</span></div>
+      <div class="kpi-value num">{{ acc_t.posts_30d }}{% if acc_t.posts_capped %}+{% endif %}</div>
+      <div class="kpi-sub">сума по всіх акаунтах</div>
+    </article>
+    {% endif %}
+    {% if mentions %}
+    <article class="kpi">
+      <div class="kpi-label"><span>Згадки за 30 днів</span></div>
+      <div class="kpi-value num">{{ mentions.summary_total.d30 }}</div>
+      <div class="kpi-sub"><b class="num">{{ mentions.summary_total.d7 }}</b> за тиждень · <b class="num">{{ mentions.summary_total.d1 }}</b> за день</div>
+    </article>
+    {% endif %}
+    {% if anchor_card and anchor_card.value is not none %}
+    <article class="kpi">
+      <div class="kpi-label"><span>Пошуковий інтерес у Google</span></div>
+      <div class="kpi-value num">{% if anchor_card.low %}мало{% else %}{{ anchor_card.value }}{% endif %}</div>
+      <div class="kpi-sub">«{{ anchor }}», середнє за 4 тижні{% if anchor_card.delta is not none %} · {% if anchor_card.delta > 0 %}<span class="delta up">▲ {{ anchor_card.delta }}%</span>{% elif anchor_card.delta < 0 %}<span class="delta down">▼ {{ anchor_card.delta|abs }}%</span>{% else %}без змін{% endif %}{% endif %}</div>
+    </article>
+    {% endif %}
+    {% if gsc %}
+    {% set clicks = gsc.kpis|selectattr('label', 'equalto', 'Кліки')|list|first %}
+    <article class="kpi">
+      <div class="kpi-label"><span>Переходи на сайт з Google</span></div>
+      <div class="kpi-value num">{{ clicks.value }}</div>
+      <div class="kpi-sub">за 28 днів{% if clicks.delta is not none %} · {% if clicks.delta > 0 %}<span class="delta up">▲ {{ clicks.delta }}%</span>{% elif clicks.delta < 0 %}<span class="delta down">▼ {{ clicks.delta|abs }}%</span>{% else %}без змін{% endif %}{% endif %}</div>
+    </article>
+    {% endif %}
+  </div>
+</section>
 {% endif %}
 
 <section class="section" id="overview">
@@ -93,7 +143,7 @@
   <div class="section-head">
     <div>
       <h2>Динаміка пошукового інтересу</h2>
-      <p>Google Trends, Україна. Індекс від 0 до 100, де 100 — пік інтересу серед усіх запитів за період.
+      <p>Google Trends, увесь світ. Індекс від 0 до 100, де 100 — пік інтересу серед усіх запитів за період.
         Значення відносні, це не кількість пошуків.</p>
     </div>
   </div>
@@ -128,11 +178,22 @@
 <section class="section" id="regions">
   <div class="section-head">
     <div>
-      <h2>Інтерес за областями</h2>
-      <p>Сумарний індекс основних запитів за 12 місяців. Наведіть на стовпець, щоб побачити розбивку за запитами.</p>
+      <h2>Інтерес за країнами й областями</h2>
+      <p>Google Trends за 12 місяців. Для кожного запиту Google ставить 100 країні (області), де частка цього запиту серед усіх пошуків найбільша, решту — відносно неї. Це не кількість пошуків: при малій кількості запитів навіть кілька пошуків дають 100. Стовпець — сума індексів основних запитів; наведіть на нього, щоб побачити розбивку.</p>
     </div>
   </div>
+  {% if chart_countries %}
   <div class="card">
+    <h3>Країни</h3>
+    {% if top_countries %}
+    <p class="hint">Найвищий інтерес:
+      {% for r in top_countries %}<b>{{ r.region }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+    {% endif %}
+    {{ chart_countries }}
+  </div>
+  {% endif %}
+  <div class="card">
+    <h3>Області України</h3>
     {% if chart_regions %}
       {% if top_regions %}
       <p class="hint">Найвищий інтерес:
@@ -278,7 +339,7 @@
       {% endfor %}
       </tbody>
     </table></div>
-    <p class="card-foot">Вподобання й коментарі — середнє на один з останніх 12 постів. Facebook показує підписників заокругленими (напр. 5,6 тис.), тому їхній щоденний приріст видно лише коли змінюється заокруглене число.</p>
+    <p class="card-foot">«Пости 7 / 30 дн.» — скільки публікацій акаунт зробив за останні 7 і за 30 днів. Позначка «+» (напр. «12+») означає «щонайменше»: платформа не віддала старіші пости, тож справжнє число може бути більшим. Вподобання й коментарі — середнє на один з останніх 12 постів. Facebook показує підписників заокругленими (напр. 5,6 тис.), тому їхній щоденний приріст видно лише коли змінюється заокруглене число.</p>
   </div>
 </section>
 {% endif %}

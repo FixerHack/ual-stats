@@ -57,11 +57,21 @@ def is_configured() -> bool:
     return any(ready.get(a.platform) for a in patterns.load().accounts)
 
 
-def _activity(posts: list[dict[str, Any]]) -> dict[str, Any]:
-    """posts: [{when: datetime|None, likes, comments, views}] -> показники активності."""
+ACTIVITY_DAYS = 31  # скільки днів постів підвантажувати, щоб точно порахувати пости за 30 днів
+
+
+def _activity(posts: list[dict[str, Any]], complete: bool = False) -> dict[str, Any]:
+    """posts: [{when: datetime|None, likes, comments, views}] -> показники активності.
+
+    covered_days — за скільки днів назад видно всі пости (найстаріший завантажений пост);
+    complete=True — завантажено всі пости акаунта. Якщо вікно (7/30 дн.) ширше за covered_days,
+    на сайті число позначається «N+» (справжнє може бути більшим).
+    """
     now = now_kyiv()
     dated = [p for p in posts if p.get("when")]
     recent = posts[:12]
+    oldest = min((p["when"] for p in dated), default=None)
+    covered = 9999 if complete else ((now - oldest).days if oldest else 0)
 
     def total(key: str) -> int | str:
         values = [p[key] for p in recent if isinstance(p.get(key), int)]
@@ -70,6 +80,7 @@ def _activity(posts: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "posts_7d": sum(1 for p in dated if p["when"] >= now - timedelta(days=7)),
         "posts_30d": sum(1 for p in dated if p["when"] >= now - timedelta(days=30)),
+        "covered_days": covered,
         "recent_posts": len(recent),
         "recent_likes": total("likes"),
         "recent_comments": total("comments"),
@@ -94,11 +105,29 @@ def _instagram(page: Any, handle: str) -> dict[str, Any]:
             if "user" in data or any("user_timeline" in k for k in data):
                 captured.append(data)
 
+    def oldest_ts() -> int | None:
+        stamps = [int(m["taken_at"]) for d in captured for k, v in d.items() if "user_timeline" in k
+                  for m in _posts(v) if m.get("taken_at")]
+        return min(stamps) if stamps else None
+
     page.on("response", on_response)
     try:
         page.goto(f"https://www.instagram.com/{handle}/", wait_until="domcontentloaded")
         page.wait_for_timeout(7000)
         _check_blocked(page)
+        # Профіль спершу віддає 12 постів; гортаємо, доки не побачимо пости старші за місяць.
+        limit = (now_kyiv() - timedelta(days=ACTIVITY_DAYS)).timestamp()
+        for _ in range(int(os.getenv("ACCOUNT_SCROLLS", "8"))):
+            ts = oldest_ts()
+            if ts is None or ts < limit:
+                break
+            before = len(captured)
+            page.mouse.wheel(0, 5000)
+            page.wait_for_timeout(3000)
+            if len(captured) == before:
+                page.wait_for_timeout(3000)
+                if len(captured) == before:
+                    break
     finally:
         page.remove_listener("response", on_response)
 
@@ -106,12 +135,15 @@ def _instagram(page: Any, handle: str) -> dict[str, Any]:
                  and d["user"].get("follower_count") is not None), None)
     if not user:
         raise RuntimeError("профіль не завантажився (акаунт не існує або Instagram змінив сторінку)")
-    posts = []
+    posts, seen_codes = [], set()
     for data in captured:
         for key, value in data.items():
             if "user_timeline" in key:
                 for m in _posts(value):
                     ts = m.get("taken_at")
+                    if m.get("code") in seen_codes:
+                        continue
+                    seen_codes.add(m.get("code"))
                     posts.append({
                         "when": datetime.fromtimestamp(int(ts), KYIV) if ts else None,
                         "likes": parse_count(m.get("like_count")),
@@ -119,11 +151,12 @@ def _instagram(page: Any, handle: str) -> dict[str, Any]:
                         "views": parse_count(m.get("play_count") or m.get("view_count")),
                     })
     posts.sort(key=lambda p: p["when"] or datetime.min.replace(tzinfo=KYIV), reverse=True)
+    total = parse_count(user.get("media_count"))
     return {
         "followers": int(user["follower_count"]),
         "following": parse_count(user.get("following_count")),
-        "posts_total": parse_count(user.get("media_count")),
-        **_activity(posts),
+        "posts_total": total,
+        **_activity(posts, complete=isinstance(total, int) and len(posts) >= total),
     }
 
 
@@ -145,15 +178,19 @@ def _facebook(page: Any, handle: str) -> dict[str, Any]:
             break
     if followers == "":
         raise RuntimeError("не знайшов кількість читачів на сторінці (сторінка не існує або змінилася)")
-    scroll(page, 3)
     posts, seen = [], set()
-    for item in page.evaluate(EXTRACT_JS):
-        when = _date(item.get("text") or "")
-        key = (when, (item.get("text") or "")[:120])
-        if not when or key in seen:
-            continue
-        seen.add(key)
-        posts.append({"when": datetime.fromisoformat(when)})
+    limit = now_kyiv() - timedelta(days=ACTIVITY_DAYS)
+    for _ in range(int(os.getenv("ACCOUNT_SCROLLS", "8"))):
+        scroll(page, 2)
+        for item in page.evaluate(EXTRACT_JS):
+            when = _date(item.get("text") or "")
+            key = (when, (item.get("text") or "")[:120])
+            if not when or key in seen:
+                continue
+            seen.add(key)
+            posts.append({"when": datetime.fromisoformat(when)})
+        if posts and min(p["when"] for p in posts) < limit:
+            break
     posts.sort(key=lambda p: p["when"], reverse=True)
     return {"followers": followers, "following": "", "posts_total": "", **_activity(posts)}
 
@@ -183,7 +220,7 @@ async def _telegram_all(handles: list[str]) -> dict[str, dict[str, Any] | Except
                         "views": msg.views if msg.views is not None else "",
                     })
                 out[handle] = {"followers": int(full.full_chat.participants_count or 0), "following": "",
-                               "posts_total": "", **_activity(posts)}
+                               "posts_total": "", **_activity(posts, complete=len(posts) < 60)}
             except Exception as exc:  # noqa: BLE001
                 out[handle] = exc
             await asyncio.sleep(2)
