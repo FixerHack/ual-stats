@@ -161,6 +161,9 @@ class TrendsCollector:
         def run(client: TrendReq) -> Any:
             key = (tuple(batch), timeframe, geo)
             if self._payload_key != key:
+                # pytrends робить `self.geo = geo or self.geo`: порожнє geo (увесь світ) не скидає
+                # попередню країну, тож скидаємо її самі.
+                client.geo = geo
                 client.build_payload(
                     batch, cat=self.s.category, timeframe=timeframe, geo=geo, gprop=""
                 )
