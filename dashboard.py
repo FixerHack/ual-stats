@@ -515,7 +515,6 @@ def _build(settings: Settings) -> dict[str, Any]:
     noisy = [k for k in settings.noisy_keywords if k in settings.keywords]
     t12, t7 = data["trends_12m"], data["trends_7d"]
     regions_html, top_regions = regions_chart(data["regions"], main_kw)
-    countries_html, top_countries = regions_chart(data["countries"], main_kw)
 
     ig, fb = data["instagram"], data["facebook"]
     ig_tags = [f"#{h}" for h in settings.hashtags]
@@ -551,8 +550,6 @@ def _build(settings: Settings) -> dict[str, Any]:
                                   height=260) if noisy else None,
         "chart_regions": regions_html,
         "top_regions": top_regions,
-        "chart_countries": countries_html,
-        "top_countries": top_countries,
         "related": related_blocks(data["related"], settings.keywords),
         "related_date": data["related"]["date"].max() if not data["related"].empty else None,
         "gsc": gsc_block(data["gsc"]),

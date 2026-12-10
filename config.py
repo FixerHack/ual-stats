@@ -134,9 +134,8 @@ def load_settings(fast: bool = False) -> Settings:
         anchor=p.anchor,
         noisy_keywords=p.noisy_terms,
         hashtags=list(p.hashtags),
-        # "" — увесь світ (динаміка, пов'язані запити, розбивка за країнами);
-        # області — окремим запитом по країні TRENDS_REGION_GEO.
-        geo=os.getenv("TRENDS_GEO", ""),
+        # Google Trends — лише Україна (TRENDS_GEO="" — увесь світ із розбивкою за країнами).
+        geo=os.getenv("TRENDS_GEO", "UA"),
         region_geo=os.getenv("TRENDS_REGION_GEO", "UA"),
         hl=os.getenv("TRENDS_HL", "uk-UA"),
         tz_offset=kyiv_tz_offset_minutes(),
