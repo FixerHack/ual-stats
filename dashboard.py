@@ -143,7 +143,10 @@ def regions_chart(regions: pd.DataFrame, keywords: list[str]) -> tuple[Markup | 
     """Сумарний інтерес по областях (один відтінок) + підказка з розбивкою по словах."""
     if regions.empty:
         return None, []
-    latest = regions[(regions["date"] == regions["date"].max()) & regions["keyword"].isin(keywords)]
+    latest = regions[regions["date"] == regions["date"].max()]
+    if "fetched_at" in latest.columns:  # кілька зборів за день: лише останній (старі рядки не перезаписуються)
+        latest = latest[latest["fetched_at"] == latest["fetched_at"].max()]
+    latest = latest[latest["keyword"].isin(keywords)]
     pivot = latest.pivot_table(index="region", columns="keyword", values="value", aggfunc="sum", fill_value=0)
     if pivot.empty:
         return None, []
