@@ -8,6 +8,8 @@
   самої сторінки: follower_count, media_count, 12 останніх постів).
 - Facebook: сторінка в браузері з cookie FB_COOKIES (кількість читачів із тексту сторінки,
   Facebook показує її заокругленою, напр. «5,6 тис.»; дати останніх постів).
+- Threads: сторінка профілю в браузері, вхід не потрібен (кількість читачів і кілька
+  останніх дописів із даних, вбудованих у сторінку).
 - Telegram: офіційний API (кількість учасників каналу, перегляди й реакції останніх постів).
 """
 
@@ -53,8 +55,12 @@ def _tg_ready() -> bool:
 
 def is_configured() -> bool:
     """Є акаунти й доступ хоча б до однієї їхньої платформи."""
-    ready = {"instagram": _ig_ready(), "facebook": _fb_ready(), "telegram": _tg_ready()}
-    return any(ready.get(a.platform) for a in patterns.load().accounts)
+    return any(_ready().get(a.platform) for a in patterns.load().accounts)
+
+
+def _ready() -> dict[str, bool]:
+    """До яких платформ є доступ (Threads-профілі відкриваються без входу)."""
+    return {"instagram": _ig_ready(), "facebook": _fb_ready(), "telegram": _tg_ready(), "threads": True}
 
 
 ACTIVITY_DAYS = 31  # скільки днів постів підвантажувати, щоб точно порахувати пости за 30 днів
@@ -195,6 +201,44 @@ def _facebook(page: Any, handle: str) -> dict[str, Any]:
     return {"followers": followers, "following": "", "posts_total": "", **_activity(posts)}
 
 
+# --- Threads -------------------------------------------------------------------
+
+def _threads(page: Any, handle: str) -> dict[str, Any]:
+    from collector.mentions.instagram_web import _posts
+    from collector.mentions.threads_web import embedded
+
+    page.goto(f"https://www.threads.com/@{handle}", wait_until="domcontentloaded")
+    page.wait_for_timeout(6000)
+    data = embedded(page)
+
+    def users(node: Any) -> list[dict[str, Any]]:
+        if isinstance(node, dict):
+            if node.get("follower_count") is not None and node.get("username") == handle:
+                return [node]
+            return [u for v in node.values() for u in users(v)]
+        if isinstance(node, list):
+            return [u for v in node for u in users(v)]
+        return []
+
+    user = next((u for d in data for u in users(d)), None)
+    if not user:
+        raise RuntimeError("профіль не завантажився (акаунт не існує або Threads змінив сторінку)")
+    posts, seen = [], set()
+    for m in (p for d in data for p in _posts(d)):
+        if (m.get("user") or {}).get("username") != handle or m["code"] in seen:
+            continue
+        seen.add(m["code"])
+        info = m.get("text_post_app_info") or {}
+        posts.append({
+            "when": datetime.fromtimestamp(int(m["taken_at"]), KYIV),
+            "likes": parse_count(m.get("like_count")),
+            "comments": parse_count(info.get("direct_reply_count")),
+            "views": "",
+        })
+    posts.sort(key=lambda p: p["when"], reverse=True)
+    return {"followers": int(user["follower_count"]), "following": "", "posts_total": "", **_activity(posts)}
+
+
 # --- Telegram ------------------------------------------------------------------
 
 async def _telegram_all(handles: list[str]) -> dict[str, dict[str, Any] | Exception]:
@@ -240,8 +284,9 @@ def collect(settings: Settings) -> pd.DataFrame:
         log.info("Акаунт %s %s: %s підписників, %s постів за 30 днів",
                  acc.platform, acc.handle, data["followers"], data["posts_30d"])
 
-    browser_accounts = [a for a in accounts if (a.platform == "instagram" and _ig_ready())
-                        or (a.platform == "facebook" and _fb_ready())]
+    ready = _ready()
+    browser_accounts = [a for a in accounts if a.platform in ("instagram", "facebook", "threads")
+                        and ready[a.platform]]
     if browser_accounts:
         from collector.mentions.browser import browser_page, cookies_for
         from collector.mentions.instagram_web import _cookies as ig_cookies
@@ -251,6 +296,9 @@ def collect(settings: Settings) -> pd.DataFrame:
             cookies += ig_cookies()
         if _fb_ready():
             cookies += cookies_for(os.environ["FB_COOKIES"], ".facebook.com")
+        from collector.mentions.threads_web import cookies as threads_cookies
+
+        cookies += threads_cookies()
         blocked: set[str] = set()
         with browser_page(cookies) as page:
             for i, acc in enumerate(browser_accounts):
@@ -259,7 +307,8 @@ def collect(settings: Settings) -> pd.DataFrame:
                 if i:
                     pause()
                 try:
-                    add(acc, (_instagram if acc.platform == "instagram" else _facebook)(page, acc.handle))
+                    reader = {"instagram": _instagram, "facebook": _facebook, "threads": _threads}[acc.platform]
+                    add(acc, reader(page, acc.handle))
                 except BlockedError as exc:
                     log.error("%s: %s — пропускаю решту акаунтів цієї платформи", acc.platform, exc)
                     blocked.add(acc.platform)
@@ -279,8 +328,7 @@ def collect(settings: Settings) -> pd.DataFrame:
                 log.warning("Акаунт telegram %s: %s", acc.handle, res)
                 errors.append(f"{acc.handle}: {res}")
 
-    skipped = [a for a in accounts if not ({"instagram": _ig_ready(), "facebook": _fb_ready(),
-                                             "telegram": _tg_ready()}.get(a.platform))]
+    skipped = [a for a in accounts if not ready.get(a.platform)]
     for acc in skipped:
         log.info("Акаунт %s %s: немає доступу до платформи (див. SETUP.md), пропускаю", acc.platform, acc.handle)
     if not rows:

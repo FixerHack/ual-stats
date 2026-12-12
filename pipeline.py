@@ -20,11 +20,12 @@ OPTIONAL_SOURCES: dict[str, str] = {
     "telegram": "collector.mentions.telegram",
     "ig_search": "collector.mentions.instagram_web",
     "fb_search": "collector.mentions.facebook_web",
+    "threads": "collector.mentions.threads_web",
     "tiktok": "collector.mentions.tiktok",
     # Власні акаунти УАЛ: підписники й активність -> data/accounts.csv
     "accounts": "collector.accounts",
 }
-MENTION_SOURCES: list[str] = ["news", "telegram", "ig_search", "fb_search", "tiktok"]
+MENTION_SOURCES: list[str] = ["news", "telegram", "ig_search", "fb_search", "threads", "tiktok"]
 ALL_SOURCES: list[str] = ["trends", *OPTIONAL_SOURCES]
 SOURCE_TITLES: dict[str, str] = {
     "trends": "Google Trends",
@@ -35,6 +36,7 @@ SOURCE_TITLES: dict[str, str] = {
     "telegram": "Telegram",
     "ig_search": "Instagram: пошук постів",
     "fb_search": "Facebook: пошук постів",
+    "threads": "Threads: пошук дописів",
     "tiktok": "TikTok",
     "accounts": "Акаунти УАЛ (підписники й активність)",
 }

@@ -36,7 +36,9 @@ MAX_ACCOUNTS = 30
 MAX_STOP_WORDS = 100
 # Збіги абревіатури УАЛ з іншими організаціями (згадки з цими словами не показуються)
 DEFAULT_STOP_WORDS: list[str] = ["аграрн", "United Airlines", "United Launch Alliance"]
-ACCOUNT_PLATFORMS: dict[str, str] = {"instagram": "Instagram", "facebook": "Facebook", "telegram": "Telegram"}
+ACCOUNT_PLATFORMS: dict[str, str] = {
+    "instagram": "Instagram", "facebook": "Facebook", "threads": "Threads", "telegram": "Telegram",
+}
 HANDLE_RE = re.compile(r"^[A-Za-z0-9._-]{2,80}$")
 
 _lock = threading.RLock()
@@ -69,6 +71,7 @@ class Account:
             "instagram": f"https://www.instagram.com/{self.handle}/",
             "facebook": f"https://www.facebook.com/{self.handle}",
             "telegram": f"https://t.me/{self.handle}",
+            "threads": f"https://www.threads.com/@{self.handle}",
         }.get(self.platform, "")
 
 
@@ -258,10 +261,10 @@ def remove_hashtag(tag: str) -> Patterns:
 def normalize_handle(platform: str, handle: str) -> str:
     """@name, посилання instagram.com/name, facebook.com/name або t.me/name -> name."""
     if platform not in ACCOUNT_PLATFORMS:
-        raise PatternError("Оберіть платформу: Instagram, Facebook або Telegram.")
+        raise PatternError("Оберіть платформу: Instagram, Facebook, Threads або Telegram.")
     h = (handle or "").strip()
     h = re.sub(r"^https?://", "", h)
-    h = re.sub(r"^(www\.|m\.)?(instagram\.com|facebook\.com|fb\.com|t\.me)/", "", h)
+    h = re.sub(r"^(www\.|m\.)?(instagram\.com|facebook\.com|fb\.com|threads\.com|threads\.net|t\.me)/", "", h)
     h = h.split("?")[0].strip("/").lstrip("@")
     if h.startswith("s/"):
         h = h[2:]

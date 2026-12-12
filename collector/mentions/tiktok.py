@@ -1,8 +1,7 @@
 """TikTok: відео за хештегами й ключовими словами (вебверсія в браузері).
 
-Сторінки хештегів (tiktok.com/tag/…) відкриваються без входу. Пошук за ключовими словами
-TikTok часто показує лише після входу, тому для нього бажаний cookie окремого акаунта
-(TIKTOK_COOKIES="sessionid=…"). Дані беремо з JSON-відповідей, які сторінка сама
+Без входу TikTok одразу показує капчу (перевірено 12.12.2026), тому потрібен cookie
+окремого акаунта (TIKTOK_COOKIES="sessionid=…"); без нього джерело пропускається. Дані беремо з JSON-відповідей, які сторінка сама
 завантажує. Капчу не обходимо: джерело зупиняється з повідомленням у журналі.
 """
 
@@ -30,8 +29,10 @@ CAPTCHA = "[id^='captcha-verify-container'], .captcha_verify_container, #captcha
 
 
 def is_configured() -> bool:
-    """Увімкнено за замовчуванням (TIKTOK_ENABLED=0 вимикає); потрібен Playwright."""
-    if os.getenv("TIKTOK_ENABLED", "1") == "0":
+    """Є TIKTOK_COOKIES (без входу TikTok одразу показує капчу) або явно TIKTOK_ENABLED=1;
+    TIKTOK_ENABLED=0 вимикає завжди. Потрібен Playwright."""
+    enabled = os.getenv("TIKTOK_ENABLED", "")
+    if enabled == "0" or (enabled != "1" and "sessionid=" not in os.getenv("TIKTOK_COOKIES", "")):
         return False
     try:
         import playwright  # noqa: F401

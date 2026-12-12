@@ -53,6 +53,7 @@ DEFAULT_ACCOUNTS: list[tuple[str, str, str]] = [
     ("instagram", "ual.boarding.school", "Бординг"),
     ("facebook", "ualeadershipacademy", "Основний"),
     ("facebook", "ulalviv", "Львів"),
+    ("threads", "ual.ua", "Основний"),
 ]
 
 

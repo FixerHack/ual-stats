@@ -284,8 +284,18 @@ def status_rows(status: dict[str, Any]) -> list[dict[str, Any]]:
 PLATFORMS: dict[str, str] = {
     "news": "Новини", "web": "Вебсайти", "telegram": "Telegram",
     "instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok",
+    "threads": "Threads",
 }
-PLATFORM_COLORS: dict[str, str] = {p: SERIES[i] for i, p in enumerate(PLATFORMS)}
+# Кольори платформ закріплені за платформою (не залежать від порядку чи наявності даних)
+PLATFORM_COLORS: dict[str, str] = {
+    "news": "#008a17",       # зелений
+    "web": "#f2a600",        # жовтий
+    "telegram": "#257de0",   # синій
+    "instagram": "#d63f8c",  # рожевий
+    "facebook": "#f47230",   # помаранчевий
+    "tiktok": "#0aa5a0",     # бірюзовий
+    "threads": "#6a4ce2",    # фіолетовий
+}
 WINDOWS = (("d1", 1), ("d7", 7), ("d30", 30), ("d182", 182))
 WINDOW_TITLES = {"d1": "за день", "d7": "за тиждень", "d30": "за місяць", "d182": "за пів року"}
 METRICS = (("likes", "вподобань"), ("comments", "коментарів"), ("shares", "поширень"), ("views", "переглядів"))
@@ -404,7 +414,7 @@ def mentions_block(df: pd.DataFrame, ig_tags: pd.DataFrame, noisy: list[str] | N
 
 # --- акаунти УАЛ ----------------------------------------------------------------
 
-ACCOUNT_PLATFORMS = {"instagram": "Instagram", "facebook": "Facebook", "telegram": "Telegram"}
+ACCOUNT_PLATFORMS = {"instagram": "Instagram", "facebook": "Facebook", "threads": "Threads", "telegram": "Telegram"}
 
 
 def _capped(value: Any, seen: Any, covered: Any = None, days: int = 0) -> str | None:
