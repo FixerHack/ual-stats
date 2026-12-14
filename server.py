@@ -147,7 +147,7 @@ def create_app() -> Flask:
 
     @app.get("/")
     def index():  # type: ignore[no-untyped-def]
-        ctx = dashboard.build_context()
+        ctx = dashboard.build_context(request.args.get("branch", ""))
         return render_template("dashboard.html.j2", **ctx, is_admin=bool(session.get("admin")))
 
     @app.get("/data/<name>.csv")

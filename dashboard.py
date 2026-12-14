@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import datetime, timedelta
 from typing import Any
@@ -14,7 +15,7 @@ from markupsafe import Markup
 import mention_filters
 import patterns
 import storage
-from config import BRAND_NAME_EN, BRAND_NAME_UK, DATA_DIR, KYIV, Settings, load_settings
+from config import BRAND_NAME_EN, BRAND_NAME_UK, BRANCHES, DATA_DIR, KYIV, Settings, load_settings
 from pipeline import ALL_SOURCES, SOURCE_TITLES
 
 log = logging.getLogger(__name__)
@@ -489,7 +490,7 @@ def accounts_block(df: pd.DataFrame, accounts: list[Any]) -> dict[str, Any] | No
 
 # --- контекст ----------------------------------------------------------------
 
-_cache: dict[str, Any] = {"key": None, "ctx": None}
+_cache: dict[str, Any] = {}
 _cache_lock = threading.Lock()
 
 
@@ -500,18 +501,47 @@ def _cache_key() -> tuple:
     return tuple((f.name, f.stat().st_mtime_ns) for f in files if f.exists())
 
 
-def build_context() -> dict[str, Any]:
-    """Контекст для шаблону dashboard.html.j2 (перераховується, лише коли змінились дані)."""
+def build_context(branch: str = "") -> dict[str, Any]:
+    """Контекст для шаблону dashboard.html.j2 (перераховується, лише коли змінились дані).
+
+    branch — ключ філії з config.BRANCHES («» — уся УАЛ): акаунти й згадки лише цієї філії.
+    """
+    branch = branch if branch in BRANCHES else ""
     key = _cache_key()
     with _cache_lock:
-        if _cache["key"] == key:
-            return _cache["ctx"]
-        ctx = _build(load_settings())
-        _cache.update(key=key, ctx=ctx)
-        return ctx
+        if _cache.get("key") != key:
+            _cache.clear()
+            _cache["key"] = key
+        if branch not in _cache:
+            _cache[branch] = _build(load_settings(), branch)
+        return _cache[branch]
 
 
-def _build(settings: Settings) -> dict[str, Any]:
+def _branch_pattern(branch: str) -> re.Pattern[str] | None:
+    return re.compile(BRANCHES[branch][1], re.I) if branch else None
+
+
+def branch_accounts(accounts: list[Any], branch: str) -> list[Any]:
+    """Акаунти філії: місто в назві акаунта (як у адмінці) або в імені акаунта."""
+    pattern = _branch_pattern(branch)
+    if not pattern:
+        return accounts
+    stems = {"lviv": "lviv", "uzhhorod": "uzhhorod", "kyiv": "kyiv"}
+    return [a for a in accounts if pattern.search(a.label or "") or stems[branch] in a.handle.lower()]
+
+
+def branch_mentions(df: pd.DataFrame, branch: str, accounts: list[Any]) -> pd.DataFrame:
+    """Згадки, де є місто філії (у заголовку, тексті чи авторі) або автор — акаунт філії."""
+    pattern = _branch_pattern(branch)
+    if not pattern or df.empty:
+        return df
+    content = (df["title"].fillna("").astype(str) + " " + df["text"].fillna("").astype(str) + " "
+               + df["author"].fillna("").astype(str))
+    own = {f"@{a.handle}".lower() for a in accounts}
+    return df[content.str.contains(pattern) | df["author"].fillna("").str.lower().isin(own)]
+
+
+def _build(settings: Settings, branch: str = "") -> dict[str, Any]:
     data = {name: storage.load(name) for name in storage.KEYS}
     _num(data["trends_12m"], ["value"]); _num(data["trends_7d"], ["value"]); _num(data["regions"], ["value"]); _num(data["countries"], ["value"])
     _num(data["related"], ["value"]); _num(data["gsc"], ["clicks", "impressions", "position"])
@@ -520,6 +550,8 @@ def _build(settings: Settings) -> dict[str, Any]:
         data["gsc"]["is_brand"] = data["gsc"]["is_brand"].astype(str).str.lower() == "true"
 
     status = storage.load_status()
+    pats = patterns.load()
+    accounts = branch_accounts(pats.accounts, branch)
     colors = series_colors(settings)
     main_kw = settings.main_keywords
     noisy = [k for k in settings.noisy_keywords if k in settings.keywords]
@@ -568,9 +600,12 @@ def _build(settings: Settings) -> dict[str, Any]:
         "fb_cards": fb_cards,
         "chart_fb": single_series(pd.to_datetime(fb_followers["date"]), fb_followers["value"], "Підписники")
         if not fb_followers.empty and len(fb_followers) > 1 else None,
-        "accounts": accounts_block(data["accounts"], patterns.load().accounts),
-        "mentions": mentions_block(mention_filters.apply(data["mentions"], patterns.load().stop_words),
-                                   data["ig_tags"], settings.noisy_keywords),
+        "accounts": accounts_block(data["accounts"], accounts),
+        "mentions": mentions_block(branch_mentions(mention_filters.apply(data["mentions"], pats.stop_words),
+                                                   branch, accounts), data["ig_tags"], settings.noisy_keywords),
+        "branch": branch,
+        "branch_title": BRANCHES[branch][0] if branch else "Уся УАЛ",
+        "branches": [("", "Уся УАЛ")] + [(k, v[0]) for k, v in BRANCHES.items()],
         "status": status_rows(status),
         "csv_files": [
             {"name": n, "size": f"{max(1, storage.csv_path(n).stat().st_size // 1024)} KB"}

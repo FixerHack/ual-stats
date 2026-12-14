@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import os
-import time
 from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote_plus, urlparse
@@ -19,7 +18,7 @@ import pandas as pd
 from bs4 import BeautifulSoup
 
 from collector.mentions.common import (
-    BlockedError, http_session, iso_from_dt, keyword_queries, mention, run_queries, search_days,
+    BlockedError, http_session, iso_from_dt, keyword_queries, mention, pause, run_queries, search_days,
 )
 from config import Settings
 
@@ -42,6 +41,10 @@ def news_editions() -> list[tuple[str, str]]:
 BRAVE_WEB = "https://api.search.brave.com/res/v1/web/search"
 
 
+# Google Новини швидко відповідають 429: між запитами 15–25 с (NEWS_MIN_SLEEP / NEWS_MAX_SLEEP)
+NEWS_PAUSE = ("NEWS", 15, 25)
+
+
 def _quoted(term: str) -> str:
     return f'"{term}"' if " " in term or "." in term else term
 
@@ -57,7 +60,7 @@ def fetch_news(query: str, kind: str = "keyword") -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for i, (gl, lang) in enumerate(news_editions()):
         if i:
-            time.sleep(2)
+            pause(*NEWS_PAUSE)
         rows += _news_edition(query, kind, q, gl, lang)
     # одна стаття в кількох виданнях — різні посилання Google; лишаємо першу за (джерело, заголовок)
     unique: dict[tuple[str, str], dict[str, Any]] = {}
@@ -117,7 +120,7 @@ def fetch_web(query: str, kind: str = "keyword") -> list[dict[str, Any]]:
 def collect(settings: Settings) -> pd.DataFrame:
     """Згадки з Google Новин і вебпошуку за всіма основними ключовими словами."""
     queries = [(q, "keyword") for q in keyword_queries(settings)]
-    news = run_queries("Google Новини", queries, fetch_news)
+    news = run_queries("Google Новини", queries, fetch_news, pause_args=NEWS_PAUSE)
     if not os.getenv("BRAVE_API_KEY"):
         log.info("Вебпошук: BRAVE_API_KEY не задано, збираю лише новини")
         return news

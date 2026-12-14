@@ -46,10 +46,10 @@ def hashtag_queries(settings: Settings) -> list[str]:
     return list(dict.fromkeys(t for t in tags if t not in noisy))
 
 
-def pause(kind: str = "SCRAPE") -> None:
-    """Випадкова пауза між запитами (SCRAPE_MIN_SLEEP..SCRAPE_MAX_SLEEP, с)."""
-    lo = float(os.getenv(f"{kind}_MIN_SLEEP", "4"))
-    hi = float(os.getenv(f"{kind}_MAX_SLEEP", "10"))
+def pause(kind: str = "SCRAPE", lo_default: float = 4, hi_default: float = 10) -> None:
+    """Випадкова пауза між запитами ({kind}_MIN_SLEEP..{kind}_MAX_SLEEP, с)."""
+    lo = float(os.getenv(f"{kind}_MIN_SLEEP", str(lo_default)))
+    hi = float(os.getenv(f"{kind}_MAX_SLEEP", str(hi_default)))
     time.sleep(random.uniform(lo, max(lo, hi)))
 
 
@@ -179,6 +179,7 @@ def run_queries(
     queries: list[tuple[str, str]],
     fetch: Any,
     pause_between: bool = True,
+    pause_args: tuple[str, float, float] = ("SCRAPE", 4, 10),
 ) -> pd.DataFrame:
     """Виконує fetch(query, kind) -> list[rows] для кожного запиту.
 
@@ -189,7 +190,7 @@ def run_queries(
     ok = errors = 0
     for i, (query, kind) in enumerate(queries):
         if i and pause_between:
-            pause()
+            pause(*pause_args)
         try:
             found = fetch(query, kind)
         except BlockedError as exc:

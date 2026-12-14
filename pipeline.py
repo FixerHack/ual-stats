@@ -27,6 +27,8 @@ OPTIONAL_SOURCES: dict[str, str] = {
 }
 MENTION_SOURCES: list[str] = ["news", "telegram", "ig_search", "fb_search", "threads", "tiktok"]
 ALL_SOURCES: list[str] = ["trends", *OPTIONAL_SOURCES]
+# Порядок збору: Google Новини перед Trends, бо Trends вичерпує ліміт запитів Google для цієї адреси
+COLLECT_ORDER: list[str] = ["news", *(s for s in ALL_SOURCES if s != "news")]
 SOURCE_TITLES: dict[str, str] = {
     "trends": "Google Trends",
     "gsc": "Google Search Console",
@@ -121,7 +123,8 @@ def run_optional(name: str, settings: Settings, status: dict[str, Any]) -> bool:
 
 def collect_all(settings: Settings, sources: list[str] | None = None) -> tuple[dict[str, Any], bool]:
     """Запускає вибрані джерела; повертає (статус, чи були помилки)."""
-    selected = [s for s in (sources or ALL_SOURCES) if s in ALL_SOURCES]
+    wanted = set(sources or ALL_SOURCES)
+    selected = [s for s in COLLECT_ORDER if s in wanted]
     log.info("Збір: %s", ", ".join(selected) or "—")
     status = storage.load_status()
     failed = False

@@ -52,6 +52,12 @@
 {% endblock %}
 
 {% block content %}
+<div class="branch-bar">
+  <nav class="seg" aria-label="Філія">
+    {% for key, title in branches %}<a href="{{ '?branch=' ~ key if key else '?' }}"{% if key == branch %} aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
+  </nav>
+  {% if branch %}<p>Акаунти й згадки філії «{{ branch_title }}»: згадки, де є назва міста або автор — акаунт філії. Google Trends і пошук Google — для всієї УАЛ.</p>{% endif %}
+</div>
 {% if stale %}
 <div class="banner warning" role="status">Дані Google Trends не оновлювалися понад 2 дні. Показано останні доступні значення.</div>
 {% endif %}
@@ -69,19 +75,19 @@
   <div class="kpis">
     {% if acc_t and acc_t.count %}
     <article class="kpi">
-      <div class="kpi-label"><span>Підписники всіх акаунтів УАЛ</span></div>
+      <div class="kpi-label"><span>Підписники {% if branch %}акаунтів УАЛ {{ branch_title }}{% else %}всіх акаунтів УАЛ{% endif %}</span></div>
       <div class="kpi-value num">{% if acc_t.rounded %}≈ {% endif %}{{ acc_t.followers_fmt }}</div>
       <div class="kpi-sub">{% set g = acc_t.growth.d7 %}{% if g is none %}приріст за тиждень з'явиться згодом{% elif g > 0 %}<span class="delta up">+{{ g }}</span> за тиждень{% elif g < 0 %}<span class="delta down">{{ g }}</span> за тиждень{% else %}без змін за тиждень{% endif %} · {{ acc_t.count }} акаунтів</div>
     </article>
     <article class="kpi">
-      <div class="kpi-label"><span>Публікацій акаунтів УАЛ за 30 днів</span></div>
+      <div class="kpi-label"><span>Публікацій акаунтів УАЛ{% if branch %} {{ branch_title }}{% endif %} за 30 днів</span></div>
       <div class="kpi-value num">{{ acc_t.posts_30d }}{% if acc_t.posts_capped %}+{% endif %}</div>
       <div class="kpi-sub">сума по всіх акаунтах</div>
     </article>
     {% endif %}
     {% if mentions %}
     <article class="kpi">
-      <div class="kpi-label"><span>Згадки за 30 днів</span></div>
+      <div class="kpi-label"><span>Згадки{% if branch %} ({{ branch_title }}){% endif %} за 30 днів</span></div>
       <div class="kpi-value num">{{ mentions.summary_total.d30 }}</div>
       <div class="kpi-sub"><b class="num">{{ mentions.summary_total.d7 }}</b> за тиждень · <b class="num">{{ mentions.summary_total.d1 }}</b> за день</div>
     </article>
@@ -293,7 +299,7 @@
 <section class="section" id="accounts">
   <div class="section-head">
     <div>
-      <h2>Акаунти УАЛ</h2>
+      <h2>Акаунти УАЛ{% if branch %}: {{ branch_title }}{% endif %}</h2>
       <p>Підписники власних сторінок академії і приріст за день, тиждень, місяць і пів року. Знімок робиться під час кожного щоденного збору; історія накопичується з <b class="num">{{ accounts.since }}</b>, тому приріст за довші періоди з'явиться згодом.</p>
     </div>
   </div>
@@ -337,7 +343,7 @@
 <section class="section" id="mentions">
   <div class="section-head">
     <div>
-      <h2>Згадки</h2>
+      <h2>Згадки{% if branch %}: {{ branch_title }}{% endif %}</h2>
       <p>Публікації, знайдені за ключовими словами й хештегами: новини, сайти, Telegram, Instagram, Facebook, Threads, TikTok.
         Усього <b class="num">{{ mentions.total }}</b>, опубліковано за останній тиждень <b class="num">{{ mentions.summary_total.d7 }}</b>.</p>
     </div>
