@@ -75,8 +75,28 @@ def run_trends(settings: Settings, status: dict[str, Any]) -> bool:
     return False
 
 
+class _Problems(logging.Handler):
+    """Збирає попередження й помилки збирачів під час запуску одного джерела."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, rec: logging.LogRecord) -> None:
+        if rec.name.startswith("collector"):
+            msg = rec.getMessage()
+            if msg not in self.messages:
+                self.messages.append(msg)
+
+
 def run_optional(name: str, settings: Settings, status: dict[str, Any]) -> bool:
-    """Запускає опційне джерело; повертає True, якщо була помилка."""
+    """Запускає опційне джерело; повертає True, якщо була помилка.
+
+    Якщо джерело завершилося, але по дорозі були попередження чи помилки (недійсний cookie,
+    блокування, частина запитів не вдалася), стан — «Частково» з текстом проблем.
+    """
+    problems = _Problems()
+    logging.getLogger().addHandler(problems)
     try:
         module = importlib.import_module(OPTIONAL_SOURCES[name])
         if not module.is_configured():
@@ -89,6 +109,11 @@ def run_optional(name: str, settings: Settings, status: dict[str, Any]) -> bool:
     except Exception as exc:  # noqa: BLE001
         log.exception("%s: збій", name)
         record(status, name, "error", message=str(exc))
+        return True
+    finally:
+        logging.getLogger().removeHandler(problems)
+    if problems.messages:
+        record(status, name, "partial", rows, "; ".join(problems.messages)[:500])
         return True
     record(status, name, "ok", rows)
     return False

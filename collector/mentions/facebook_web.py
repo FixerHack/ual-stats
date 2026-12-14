@@ -78,6 +78,8 @@ def _check_blocked(page: Any) -> None:
         raise BlockedError("Facebook вимагає вхід або перевірку: оновіть FB_COOKIES і пройдіть перевірку вручну")
     if not captcha_cleared(page, "iframe[src*='captcha'], #captcha"):
         raise BlockedError("Facebook показав капчу. Запустіть збір із SCRAPE_HEADLESS=0 і розв'яжіть її вручну")
+    if page.locator("input[name='pass']").count() and page.locator("input[name='email']").count():
+        raise BlockedError("Facebook: cookie сесії недійсний або прострочений, оновіть FB_COOKIES")
 
 
 # Написи інтерфейсу, які трапляються в тексті картки поста

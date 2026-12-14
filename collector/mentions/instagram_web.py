@@ -86,6 +86,9 @@ def _check_blocked(page: Any) -> None:
         raise BlockedError("Instagram вимагає перевірку акаунта: пройдіть її в застосунку вручну")
     if not captcha_cleared(page, "iframe[src*='captcha'], #captcha"):
         raise BlockedError("Instagram показав капчу")
+    # Недійсний cookie часто веде не на /accounts/login, а на головну з формою входу
+    if page.locator("input[name='password']").count():
+        raise BlockedError("Instagram: cookie сесії недійсний або прострочений, оновіть IG_SESSIONID")
 
 
 def collect(settings: Settings) -> dict[str, pd.DataFrame]:
